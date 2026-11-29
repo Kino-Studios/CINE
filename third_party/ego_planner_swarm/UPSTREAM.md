@@ -144,3 +144,22 @@ appends, for goals sent by hand.
 | `plan_manage/include/ego_planner/route_replacement.h` | New. `routeStartsAtCurrentTarget(queue, current_index, route_start)`: true when the route's first goal is the goal being flown to, within 1 mm. |
 | `plan_manage/include/ego_planner/ego_replan_fsm.h`, `plan_manage/src/ego_replan_fsm.cpp` | In manual-target mode, a subscription to `/cinematography/planner_route` (`routeCallback`) replaces `wps_` with the route (goals below z = -0.1 dropped, z clamped at 0, as `waypointCallback` does) and restarts at its first goal. It replans unless it is already flying and the route starts at its current goal; from `WAIT_TARGET` it first sets `init_pt_` to the current position. |
 | `plan_manage/test/test_route_replacement.cpp`, `plan_manage/CMakeLists.txt` | New gtest for `routeStartsAtCurrentTarget`. Built only with `BUILD_TESTING`. |
+
+### Bounded loops in a replan (2026-11-28)
+
+In the Gazebo run `eval/runs/modal/2026-11-28_13-25-55_mission_sim_calm_5146`, the planner
+printed the header of replan 70 (`launch.log:9593`) and never printed `plan_success`. It then
+ran at 97 % CPU with flat memory until it was killed at shutdown, and no other callback ran,
+because every callback shares the node's default callback group. The exact loop was not
+captured. Reading the code between those two lines found three loops with no bound. Each
+one spins forever, without output or allocation, on a degenerate input. Each now returns plan
+failure instead, and the state machine stays in `REPLAN_TRAJ` and tries again.
+`planFromCurrentTraj` retries with a polynomial initial path after a failure from the
+previous-trajectory path.
+
+| File (under `src/planner/`)                          | Change |
+| ---------------------------------------------------- | ------ |
+| `plan_manage/include/ego_planner/arc_length_resampling.h` | New. `resampleByArcLength(...)`: the resampling of the previous trajectory that `reboundReplan` ran in a do-while. It rejects fewer than two samples, a zero or non-finite arc length, and a non-positive spacing, and stops after 20 spacing shrinks. Upstream looped forever on a zero or non-finite arc, and with one sample `size() - 2` wrapped around. |
+| `plan_manage/src/planner_manager.cpp`                | `reboundReplan` calls `resampleByArcLength` and returns false when it fails. It also returns false when no sample of the previous trajectory remains, where the polynomial extension read `segment_point[size - 2]` out of range. The polynomial initial path rejects a non-finite or zero duration and stops after 20 halvings of `ts`. Each failure logs a warning and increments `continous_failures_count_`. |
+| `path_searching/src/dyn_a_star.cpp`                  | `ConvertToIndexAndAdjustStartEndPoints` returns false when the start and end points are within 1e-6 m of each other and either is occupied. The nudge loops move each point along the normalized difference of the two, which is zero there, so they never ended. |
+| `plan_manage/test/test_arc_length_resampling.cpp`, `plan_manage/CMakeLists.txt` | New gtest for `resampleByArcLength`. Built only with `BUILD_TESTING`. |

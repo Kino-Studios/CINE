@@ -1,5 +1,7 @@
 // #include <fstream>
 #include <ego_planner/planner_manager.h>
+#include <ego_planner/arc_length_resampling.h>
+#include <cmath>
 #include <thread>
 #include "visualization_msgs/msg/marker.hpp" // zx-todo
 
@@ -121,11 +123,27 @@ namespace ego_planner
           gl_traj = PolynomialTraj::minSnapTraj(pos, start_vel, local_target_vel, start_acc, Eigen::Vector3d::Zero(), t);
         }
 
+        // CINE: a non-finite or zero duration, or a sampling step shrunk to nothing, kept this
+        // do-while spinning forever; give up after a bounded number of halvings instead.
+        if (!std::isfinite(time) || time <= 0.0)
+        {
+          RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Polynomial initial path has no duration (%f s); replan failed.", time);
+          continous_failures_count_++;
+          return false;
+        }
+        constexpr int kMaxShrinkPasses = 20;
+        int shrink_passes = 0;
         double t;
         bool flag_too_far;
         ts *= 1.5; // ts will be divided by 1.5 in the next
         do
         {
+          if (++shrink_passes > kMaxShrinkPasses)
+          {
+            RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Polynomial initial path could not be sampled into 7 points; replan failed.");
+            continous_failures_count_++;
+            return false;
+          }
           ts /= 1.5;
           point_set.clear();
           flag_too_far = false;
@@ -167,6 +185,15 @@ namespace ego_planner
         }
         t -= ts;
 
+        // CINE: with no sample left on the previous trajectory, the polynomial extension below
+        // indexed segment_point[size - 2] past the start of the vector.
+        if (segment_point.empty())
+        {
+          RCLCPP_WARN(rclcpp::get_logger("ego_planner"), "Previous trajectory has no time left to resample; replan failed.");
+          continous_failures_count_++;
+          return false;
+        }
+
         double poly_time = (local_data_.position_traj_.evaluateDeBoorT(t) - local_target_pt).norm() / pp_.max_vel_ * 2;
         if (poly_time > ts)
         {
@@ -191,28 +218,14 @@ namespace ego_planner
           }
         }
 
-        double sample_length = 0;
-        double cps_dist = pp_.ctrl_pt_dist * 1.5; // cps_dist will be divided by 1.5 in the next
-        size_t id = 0;
-        do
+        if (!resampleByArcLength(pseudo_arc_length, segment_point, local_target_pt, pp_.ctrl_pt_dist, point_set))
         {
-          cps_dist /= 1.5;
-          point_set.clear();
-          sample_length = 0;
-          id = 0;
-          while ((id <= pseudo_arc_length.size() - 2) && sample_length <= pseudo_arc_length.back())
-          {
-            if (sample_length >= pseudo_arc_length[id] && sample_length < pseudo_arc_length[id + 1])
-            {
-              point_set.push_back((sample_length - pseudo_arc_length[id]) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id + 1] +
-                                  (pseudo_arc_length[id + 1] - sample_length) / (pseudo_arc_length[id + 1] - pseudo_arc_length[id]) * segment_point[id]);
-              sample_length += cps_dist;
-            }
-            else
-              id++;
-          }
-          point_set.push_back(local_target_pt);
-        } while (point_set.size() < 7); // If the start point is very close to end point, this will help
+          RCLCPP_WARN(rclcpp::get_logger("ego_planner"),
+                      "Previous trajectory is too short to resample (%zu samples, %f m); replan failed.",
+                      pseudo_arc_length.size(), pseudo_arc_length.back());
+          continous_failures_count_++;
+          return false;
+        }
 
         start_end_derivatives.push_back(local_data_.velocity_traj_.evaluateDeBoorT(t_cur));
         start_end_derivatives.push_back(local_target_vel);

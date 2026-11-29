@@ -93,6 +93,14 @@ bool AStar::ConvertToIndexAndAdjustStartEndPoints(Vector3d start_pt, Vector3d en
     if (!Coord2Index(start_pt, start_idx) || !Coord2Index(end_pt, end_idx))
         return false;
 
+    // CINE: the nudges below step each point away from the other along their difference. When
+    // the two coincide that difference normalizes to zero, the point never moves, and an occupied
+    // point kept the do-while spinning forever.
+    constexpr double kCoincidentM = 1e-6;
+    if ((start_pt - end_pt).norm() < kCoincidentM &&
+        (checkOccupancy(Index2Coord(start_idx)) || checkOccupancy(Index2Coord(end_idx))))
+        return false;
+
     if (checkOccupancy(Index2Coord(start_idx)))
     {
         // RCLCPP_WARN(rclcpp::get_logger("ConvertToIndexAndAdjustStartEndPoints"), "Start point is insdide an obstacle.");
