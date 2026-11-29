@@ -42,6 +42,7 @@ from geometry_msgs.msg import PointStamped, PoseArray, PoseStamped, Vector3Stamp
 from nav_msgs.msg import Odometry, Path
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from sensor_msgs.msg import PointCloud2
 from std_msgs.msg import Bool, Float32, Float32MultiArray
 from visualization_msgs.msg import Marker, MarkerArray
 
@@ -50,6 +51,7 @@ from .anchors.anchor_mixin import AnchorMixin
 from .detection.detection_mixin import DetectionMixin
 from .io.waypoint_io import WaypointIOMixin
 from .pathing.path_builder import PathBuilderMixin
+from .pathing.room_arc_mixin import RoomArcMixin
 from .sequencing.waypoint_sequencer import WaypointSequencerMixin
 from .simulation.simulation_mixin import SimulationMixin
 from .utils.geometry_mixin import GeometryMixin
@@ -61,6 +63,7 @@ class CinematicWaypointGenerator(
     WaypointIOMixin,
     DetectionMixin,
     AnchorMixin,
+    RoomArcMixin,
     PathBuilderMixin,
     WaypointSequencerMixin,
     VisualizationMixin,
@@ -586,6 +589,38 @@ class CinematicWaypointGenerator(
             self.use_dynamic_waypoints = False
             self.pending_detection_merge = False
 
+        self.arc_subject_radius_m = float(
+            self.declare_parameter('subject_radius_m', WaypointParams.ARC_SUBJECT_RADIUS_M).value,
+        )
+        self.arc_subject_height_m = float(
+            self.declare_parameter('subject_height_m', WaypointParams.ARC_SUBJECT_HEIGHT_M).value,
+        )
+        self._init_room_arc_state(
+            bool(self.declare_parameter('enable_room_arc', WaypointParams.ROOM_ARC_ENABLED).value)
+            and not self.baseline_mode,
+        )
+        self.arc_speed_caps_pub = self.create_publisher(
+            Float32MultiArray,
+            self.room_arc_ros_settings.speed_caps_topic,
+            QoSProfile(
+                depth=1,
+                reliability=QoSReliabilityPolicy.RELIABLE,
+                durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
+            ),
+        )
+
+        if self.enable_room_arc:
+            self.occupancy_sub = self.create_subscription(
+                PointCloud2,
+                self.room_arc_ros_settings.occupancy_topic,
+                self._occupancy_callback,
+                1,
+            )
+            self.room_arc_timer = self.create_timer(
+                self.room_arc_ros_settings.replan_period_s,
+                self._replan_room_arc,
+            )
+
     def _start_trigger_callback(self, _message):
         self.start_triggered = True
 
@@ -627,6 +662,7 @@ class CinematicWaypointGenerator(
             orientation_y * orientation_y + orientation_z * orientation_z
         )
         self.current_yaw = math.atan2(yaw_sine_part, yaw_cosine_part)
+        self._record_camera_view()
 
         self.velocity_settled = velocity_mag < self.VELOCITY_THRESHOLD
 

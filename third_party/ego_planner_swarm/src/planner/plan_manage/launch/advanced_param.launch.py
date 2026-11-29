@@ -190,7 +190,7 @@ def generate_launch_description():
             
             {'grid_map/virtual_ceil_height': virtual_ceil_height},
             {'grid_map/odom_depth_timeout': odom_depth_timeout},
-            {'grid_map/visualization_truncate_height': 1.8},
+            {'grid_map/visualization_truncate_height': map_size_z},
             {'grid_map/show_occ_time': False},
             {'grid_map/pose_type': 1},
             {'grid_map/frame_id': "world"},

@@ -101,7 +101,11 @@ with patch.dict(sys.modules, _FAKE_ROS_MODULES):
     )
     from cine_agent.waypoint_automation.anchors.anchor_mixin import AnchorMixin
     from cine_agent.waypoint_automation.detection.detection_mixin import DetectionMixin
-    from cine_agent.waypoint_automation.pathing.path_builder import PathBuilderMixin
+    from cine_agent.waypoint_automation.pathing.path_builder import (
+        PathBuilderMixin,
+        subject_body_clearance_m,
+    )
+    from cine_agent.waypoint_automation.pathing.room_arc_mixin import RoomArcMixin
     from cine_agent.waypoint_automation.sequencing.waypoint_sequencer import (
         WaypointSequencerMixin,
     )
@@ -120,6 +124,7 @@ class FakePublisher:
 class RecordingLogger:
     def __init__(self):
         self.info_messages = []
+        self.warning_messages = []
 
     def info(self, message, **kwargs):
         self.info_messages.append(message)
@@ -128,10 +133,10 @@ class RecordingLogger:
         pass
 
     def warn(self, message, **kwargs):
-        pass
+        self.warning_messages.append(message)
 
     def warning(self, message, **kwargs):
-        pass
+        self.warning_messages.append(message)
 
 
 class ConstantCost:
@@ -145,6 +150,7 @@ class ConstantCost:
 class ArcPlanningNode(
     DetectionMixin,
     AnchorMixin,
+    RoomArcMixin,
     PathBuilderMixin,
     WaypointSequencerMixin,
     VisualizationMixin,
@@ -610,3 +616,206 @@ def test_fallback_orbit_never_leaves_the_radius_band_in_metres():
     assert max(math.dist(point, SUBJECT) for point in orbit) == pytest.approx(
         max(WaypointParams.CANDIDATE_RADIUS_RANGE_M),
     )
+
+
+def test_arc_passing_beside_the_subject_inside_the_clearance_floor_scores_infinite():
+    # Body clearance hypot(1.0 - 0.28, 1.5 - 0.8) - 0.25 (airframe) = 0.75 m, under the
+    # 0.9 m floor: 0.28 m and 0.8 m are the chair's radius and height.
+    node = ArcPlanningNode()
+    node.cost_calculator = ConstantCost(3.0)
+    subject = (0.0, 0.0, 0.9)
+    arc_beside_the_subject = [(1.0, 0.0, 1.5), (0.0, 1.0, 1.5), (-1.0, 0.0, 1.5)]
+
+    assert node._score_arc_points(arc_beside_the_subject, subject) == math.inf
+
+
+def test_arc_beside_a_wider_subject_is_scored_infinite_though_a_default_subject_allows_it():
+    node = ArcPlanningNode()
+    node.cost_calculator = ConstantCost(3.0)
+    subject = (0.0, 0.0, 0.9)
+    arc_at_1_3_m = [(1.3, 0.0, 1.5), (0.0, 1.3, 1.5), (-1.3, 0.0, 1.5)]
+    default_score = node._score_arc_points(arc_at_1_3_m, subject)
+    node.arc_subject_radius_m = 0.5
+    node.arc_subject_height_m = 1.17
+
+    assert (default_score < math.inf, node._score_arc_points(arc_at_1_3_m, subject)) == (
+        True,
+        math.inf,
+    )
+
+
+def test_room_arc_solver_settings_take_the_nodes_subject_size():
+    node = ArcPlanningNode()
+    node.arc_subject_radius_m = 0.5
+    node.arc_subject_height_m = 1.17
+
+    node._init_room_arc_state(True)
+
+    assert (node.room_arc_settings.subject_radius_m, node.room_arc_settings.subject_height_m) == (
+        0.5,
+        1.17,
+    )
+
+
+def test_subject_size_defaults_to_the_configured_chair_when_no_scenario_sets_one():
+    node = ArcPlanningNode()
+
+    assert node._arc_subject_size() == (
+        float(WaypointParams.ARC_SUBJECT_RADIUS_M),
+        float(WaypointParams.ARC_SUBJECT_HEIGHT_M),
+    )
+
+
+def test_chosen_arc_keeps_the_drone_out_of_the_clearance_floor_around_the_subject_body():
+    # The floor is 0.5 m (minimum clearance) + 0.4 m (estimate margin) from the airframe's
+    # edge to the chair's body, a cylinder on the ground.
+    node = ArcPlanningNode()
+    node.target_world = SUBJECT
+
+    node.generate_cinematographic_waypoints()
+
+    assert (
+        min(
+            subject_body_clearance_m(point, SUBJECT, *node._arc_subject_size())
+            for point in node.last_cinematic_waypoints
+        )
+        >= 0.9 - 1e-6
+    )
+
+
+def _node_at_waypoint_about_to_be_reached(target_index):
+    node = _node_flying_the_route(passed_waypoint=target_index - 1)
+    node._reset_and_prefill_queue()
+    node.current_pos = node._rel_to_world(node.active_waypoints[target_index])
+    node.framing_active_pub.messages.clear()
+
+    return node
+
+
+def _node_far_from_the_arc_entry():
+    probe = _node_flying_the_route(passed_waypoint=4)
+    node = _node_flying_the_route(passed_waypoint=probe.framing_start_idx - 1)
+    node._reset_and_prefill_queue()
+    entry = node._rel_to_world(node.active_waypoints[node.framing_start_idx])
+    node.current_pos = (entry[0] + 3.0, entry[1], entry[2])
+
+    return node
+
+
+def _published_values(publisher):
+    return [message.data for message in publisher.messages]
+
+
+def test_framing_flag_stays_off_until_the_drone_reaches_the_arc_entry():
+    node = _node_far_from_the_arc_entry()
+
+    node._step_waypoint_sequence()
+
+    assert node.current_target_index == node.framing_start_idx
+    assert not node.framing_active
+
+
+def test_framing_flag_turns_on_when_the_arc_entry_is_reached():
+    entry_index = _node_flying_the_route(passed_waypoint=4).framing_start_idx
+    node = _node_at_waypoint_about_to_be_reached(entry_index)
+
+    node._step_waypoint_sequence()
+    node._step_waypoint_sequence()
+
+    assert node.framing_active
+
+
+def test_framing_flag_turns_off_when_the_arc_exit_is_reached():
+    exit_index = _node_flying_the_route(passed_waypoint=4).framing_end_idx
+    node = _node_at_waypoint_about_to_be_reached(exit_index)
+    node.framing_active = True
+
+    node._step_waypoint_sequence()
+    node._step_waypoint_sequence()
+
+    assert not node.framing_active
+
+
+def test_baseline_framing_flag_stays_off_until_the_arc_entry_is_reached():
+    node = _node_far_from_the_arc_entry()
+    node.baseline_mode = True
+
+    node._step_waypoint_sequence()
+
+    assert not node.baseline_framing_active
+
+
+def test_arc_waypoints_are_reached_within_nine_tenths_of_their_real_spacing():
+    node = RouteFlyingNode()
+    node.active_waypoints = [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.8, 0.0), (0.0, 6.6, 0.0)]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 3
+    node.current_target_index = 2
+
+    assert node._current_distance_threshold() == pytest.approx(0.72)
+
+
+def test_arc_reach_radius_never_exceeds_nine_tenths_of_the_configured_spacing():
+    node = RouteFlyingNode()
+    node.active_waypoints = [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 9.0, 0.0), (0.0, 9.8, 0.0)]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 3
+    node.current_target_index = 2
+
+    assert node._current_distance_threshold() == pytest.approx(0.9)
+
+
+def test_reaching_the_final_waypoint_publishes_framing_off_on_every_topic():
+    final_index = len(_node_flying_the_route(passed_waypoint=4).active_waypoints) - 1
+    node = _node_at_waypoint_about_to_be_reached(final_index)
+    node.framing_start_idx = final_index - 1
+    node.framing_end_idx = final_index
+
+    node._step_waypoint_sequence()
+
+    assert node.waypoints_sent
+    assert not node.framing_active
+    assert not node.baseline_framing_active
+
+
+def _threshold_for_arc_point_spaced(spacing_m):
+    node = RouteFlyingNode()
+    node.active_waypoints = [
+        (0.0, 0.0, 0.0),
+        (0.0, 5.0, 0.0),
+        (0.0, 5.0 + spacing_m, 0.0),
+        (0.0, 5.0 + 2.0 * spacing_m, 0.0),
+    ]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 3
+    node.current_target_index = 2
+
+    return node._current_distance_threshold()
+
+
+def test_closely_spaced_arc_point_is_reached_within_the_planner_goal_radius():
+    assert _threshold_for_arc_point_spaced(0.2) == pytest.approx(0.3)
+
+
+def test_widely_spaced_arc_point_is_reached_within_nine_tenths_of_its_spacing():
+    assert _threshold_for_arc_point_spaced(0.5) == pytest.approx(0.45)
+
+
+def test_arc_exit_is_reached_within_the_planner_goal_radius_whatever_the_spacing():
+    node = RouteFlyingNode()
+    node.active_waypoints = [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 6.0, 0.0)]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 2
+    node.current_target_index = 2
+
+    assert node._current_distance_threshold() == pytest.approx(0.3)
+
+
+def test_middle_arc_point_of_a_one_metre_spaced_arc_keeps_nine_tenths_of_the_spacing():
+    node = RouteFlyingNode()
+    node.active_waypoints = [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 6.0, 0.0), (0.0, 7.0, 0.0)]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 3
+    node.current_target_index = 2
+
+    assert node._current_distance_threshold() == pytest.approx(0.9)

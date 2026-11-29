@@ -343,6 +343,99 @@ class WaypointParams:
         'waypoint_generator_params',
         'candidate_radius_range_m',
     )
+    # The subject (a chair) is a vertical cylinder standing on the ground, as cine_eval scores it.
+    ARC_SUBJECT_RADIUS_M = config.get('waypoints', 'arc_subject_clearance', 'subject_radius_m')
+    ARC_SUBJECT_HEIGHT_M = config.get('waypoints', 'arc_subject_clearance', 'subject_height_m')
+    ARC_AIRFRAME_RADIUS_M = config.get('waypoints', 'arc_subject_clearance', 'airframe_radius_m')
+    ARC_MIN_SUBJECT_CLEARANCE_M = config.get(
+        'waypoints',
+        'arc_subject_clearance',
+        'min_clearance_m',
+    )
+    ARC_SUBJECT_ESTIMATE_MARGIN_M = config.get(
+        'waypoints',
+        'arc_subject_clearance',
+        'subject_estimate_margin_m',
+    )
+    # Room-shaped filming arc (arc_profile_solver.py); see its ArcProfileSettings.
+    ARC_PROFILE_ANGLE_STEP_DEG = config.get('waypoints', 'arc_profile', 'angle_step_deg')
+    ARC_PROFILE_RADIUS_STEP_M = config.get('waypoints', 'arc_profile', 'radius_step_m')
+    ARC_PROFILE_DENSE_CHECK_STEP_M = config.get('waypoints', 'arc_profile', 'dense_check_step_m')
+    ARC_PROFILE_OBSTACLE_FLOOR_M = config.get('waypoints', 'arc_profile', 'obstacle_floor_m')
+    ARC_PROFILE_WALL_BAND_OUTER_M = config.get('waypoints', 'arc_profile', 'wall_band_outer_m')
+    ARC_PROFILE_FRAMING_TOLERANCE_M = config.get('waypoints', 'arc_profile', 'framing_tolerance_m')
+    ARC_PROFILE_RADIAL_SPEED_TOLERANCE_MPS = config.get(
+        'waypoints',
+        'arc_profile',
+        'radial_speed_tolerance_mps',
+    )
+    ARC_PROFILE_TURN_RATE_TOLERANCE_DPS = config.get(
+        'waypoints',
+        'arc_profile',
+        'turn_rate_tolerance_dps',
+    )
+    ARC_PROFILE_DEVIATION_TOLERANCE_M = config.get(
+        'waypoints',
+        'arc_profile',
+        'deviation_tolerance_m',
+    )
+    ARC_PROFILE_WALL_PENALTY_WEIGHT = config.get('waypoints', 'arc_profile', 'wall_penalty_weight')
+    ARC_PROFILE_UNKNOWN_PENALTY_FRACTION = config.get(
+        'waypoints',
+        'arc_profile',
+        'unknown_penalty_fraction',
+    )
+    ARC_PROFILE_PAN_RATE_LIMIT_RPS = config.get('waypoints', 'arc_profile', 'pan_rate_limit_rps')
+    ARC_PROFILE_SUBJECT_POINT_MARGIN_M = config.get(
+        'waypoints',
+        'arc_profile',
+        'subject_point_margin_m',
+    )
+    ARC_PROFILE_MAX_DENSE_CHECK_RERUNS = config.get(
+        'waypoints',
+        'arc_profile',
+        'max_dense_check_reruns',
+    )
+    # The waypoint generator's side of the room-shaped arc (room_arc_planning.py). The
+    # occupancy cloud is ego-planner's inflated grid; its inflation must match
+    # grid_map/obstacles_inflation in advanced_param.launch.py. The camera numbers are the
+    # planner depth image's (640 x 360 at 276.444 px) and ego-planner's max_ray_length.
+    ROOM_ARC_ENABLED = config.get('waypoints', 'room_arc_ros', 'enabled')
+    ROOM_ARC_REPLAN_RATE_HZ = config.get('waypoints', 'room_arc_ros', 'replan_rate_hz')
+    ROOM_ARC_COMMITTED_HORIZON_S = config.get('waypoints', 'room_arc_ros', 'committed_horizon_s')
+    ROOM_ARC_OCCUPANCY_TOPIC = config.get('waypoints', 'room_arc_ros', 'occupancy_topic')
+    ROOM_ARC_OCCUPANCY_MAX_AGE_S = config.get('waypoints', 'room_arc_ros', 'occupancy_max_age_s')
+    ROOM_ARC_OCCUPANCY_INFLATION_M = config.get(
+        'waypoints',
+        'room_arc_ros',
+        'occupancy_inflation_m',
+    )
+    ROOM_ARC_SPEED_CAPS_TOPIC = config.get('waypoints', 'room_arc_ros', 'speed_caps_topic')
+    ROOM_ARC_VIEW_SPACING_M = config.get('waypoints', 'room_arc_ros', 'view_spacing_m')
+    ROOM_ARC_MAX_VIEWS = config.get('waypoints', 'room_arc_ros', 'max_views')
+    ROOM_ARC_CAMERA_HORIZONTAL_FOV_DEG = config.get(
+        'waypoints',
+        'room_arc_ros',
+        'camera_horizontal_fov_deg',
+    )
+    ROOM_ARC_CAMERA_VERTICAL_FOV_DEG = config.get(
+        'waypoints',
+        'room_arc_ros',
+        'camera_vertical_fov_deg',
+    )
+    ROOM_ARC_CAMERA_MAX_RANGE_M = config.get('waypoints', 'room_arc_ros', 'camera_max_range_m')
+    ROOM_ARC_REPLAN_CHANGE_TOLERANCE_M = config.get(
+        'waypoints',
+        'room_arc_ros',
+        'replan_change_tolerance_m',
+    )
+    # ego-planner replans at every route goal, so the solver's densified points are thinned
+    # to this spacing before they become goals; today's arc already sends goals this close.
+    ROOM_ARC_MINIMUM_GOAL_SPACING_M = config.get(
+        'waypoints',
+        'room_arc_ros',
+        'minimum_goal_spacing_m',
+    )
     MAX_WAYPOINT_STEP_M = config.get(
         'waypoints',
         'waypoint_generator_params',

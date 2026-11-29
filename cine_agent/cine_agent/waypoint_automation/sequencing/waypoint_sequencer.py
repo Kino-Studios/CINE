@@ -6,6 +6,9 @@ from std_msgs.msg import Bool
 
 
 class WaypointSequencerMixin:
+    # ego-planner's own goal-reached radius; 0.5 m min_goal_distance_m is wider than a short arc.
+    ARC_REACH_FLOOR_M = 0.3
+
     def check_and_send_waypoints(self):
         if self.start_pos is not None and self.waypoints_sent:
             return
@@ -122,10 +125,17 @@ class WaypointSequencerMixin:
                 waypoints_to_send = self._insert_simulated_object_orbit(waypoints_to_send)
 
         origin = self.origin_offset if self.origin_offset is not None else (0.0, 0.0, 0.0)
-        waypoints_to_send = self._remove_anchor_points_from_waypoints(
-            waypoints_to_send,
-            origin=origin,
+        flies_room_arc = (
+            not self.baseline_mode
+            and self.use_dynamic_waypoints
+            and self.dynamic_waypoints is not None
+            and getattr(self, 'room_arc', None) is not None
         )
+        if not flies_room_arc:
+            waypoints_to_send = self._remove_anchor_points_from_waypoints(
+                waypoints_to_send,
+                origin=origin,
+            )
 
         dedup_min_sep = self.min_waypoint_separation_m
 
@@ -163,7 +173,7 @@ class WaypointSequencerMixin:
                 f'{self.current_target_index}/{len(self.active_waypoints) - 1}',
             )
 
-        framing_active = self._is_framing_idx(self.current_target_index)
+        framing_active = self._framing_window_open()
         self._publish_framing_states(framing_active)
 
         if resume_phase is None and self.current_pos is not None and self.active_waypoints:
@@ -405,6 +415,15 @@ class WaypointSequencerMixin:
 
         return [wp for wp in waypoints if not _is_anchor(wp)]
 
+    def _framing_window_open(self):
+        # The window runs from reaching the arc's first waypoint to reaching its last one.
+        if self.framing_start_idx is None or self.framing_end_idx is None:
+            return False
+
+        target = self.current_target_index
+
+        return self.framing_start_idx <= target - 1 and target <= self.framing_end_idx
+
     def _current_distance_threshold(self):
         radius = max(float(self.waypoint_radius_m), 0.001)
 
@@ -412,11 +431,23 @@ class WaypointSequencerMixin:
             spacing = (
                 float(self.arc_waypoint_spacing_m) if self.arc_waypoint_spacing_m > 0.0 else radius
             )
-            arc_threshold = max(radius, min(0.9 * spacing, spacing))
 
-            return max(arc_threshold, self.min_goal_distance_m)
+            if self.current_target_index == self.framing_end_idx:
+                # Leaving the arc early would end filming a spacing short of its last point.
+                return self.ARC_REACH_FLOOR_M
+
+            spacing = min(spacing, self._spacing_from_previous_waypoint())
+
+            return max(self.ARC_REACH_FLOOR_M, 0.9 * spacing)
 
         return max(radius, self.min_goal_distance_m)
+
+    def _spacing_from_previous_waypoint(self):
+        index = self.current_target_index
+        if self.active_waypoints is None or index < 1 or index >= len(self.active_waypoints):
+            return float('inf')
+
+        return math.dist(self.active_waypoints[index], self.active_waypoints[index - 1])
 
     def _light_avoidance_weight(self) -> float:
         if (
@@ -626,7 +657,7 @@ class WaypointSequencerMixin:
 
             return
 
-        framing_active = self._is_framing_idx(self.current_target_index)
+        framing_active = self._framing_window_open()
         self._publish_framing_states(framing_active)
 
         target_world = self._rel_to_world(self.active_waypoints[self.current_target_index])
@@ -682,6 +713,7 @@ class WaypointSequencerMixin:
 
             if self.current_target_index >= len(self.active_waypoints):
                 self.waypoints_sent = True
+                self._publish_framing_states(False)
 
             return
 

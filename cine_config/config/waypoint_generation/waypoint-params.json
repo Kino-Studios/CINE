@@ -43,5 +43,44 @@
     "waypoint_z_scale": 1.1,
     "enable_z_clamp": false,
     "z_ceiling_override_m": -1.0
+  },
+  "arc_subject_clearance": {
+    "subject_radius_m": 0.28,
+    "subject_height_m": 0.8,
+    "airframe_radius_m": 0.25,
+    "min_clearance_m": 0.5,
+    "subject_estimate_margin_m": 0.4
+  },
+  "arc_profile": {
+    "angle_step_deg": 5.0,
+    "radius_step_m": 0.05,
+    "dense_check_step_m": 0.05,
+    "obstacle_floor_m": 0.5,
+    "wall_band_outer_m": 0.9,
+    "framing_tolerance_m": 0.1,
+    "radial_speed_tolerance_mps": 0.1,
+    "turn_rate_tolerance_dps": 15.0,
+    "deviation_tolerance_m": 0.1,
+    "wall_penalty_weight": 1.0,
+    "unknown_penalty_fraction": 0.5,
+    "pan_rate_limit_rps": 0.25,
+    "subject_point_margin_m": 0.2,
+    "max_dense_check_reruns": 5
+  },
+  "room_arc_ros": {
+    "enabled": true,
+    "replan_rate_hz": 2.0,
+    "committed_horizon_s": 3.0,
+    "occupancy_topic": "/drone_0_grid/grid_map/occupancy_inflate",
+    "occupancy_max_age_s": 1.0,
+    "occupancy_inflation_m": 0.25,
+    "speed_caps_topic": "/cinematography/arc_speed_caps",
+    "view_spacing_m": 0.5,
+    "max_views": 1,
+    "camera_horizontal_fov_deg": 98.3,
+    "camera_vertical_fov_deg": 66.1,
+    "camera_max_range_m": 4.5,
+    "replan_change_tolerance_m": 0.05,
+    "minimum_goal_spacing_m": 0.5
   }
 }

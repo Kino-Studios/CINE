@@ -1,8 +1,28 @@
 import math
 
 import numpy
+from cine_config.constants import WaypointParams
 
 BAND_TOP_TOLERANCE_M = 1e-6
+
+
+def subject_body_clearance_m(point, subject_world, subject_radius_m, subject_height_m):
+    """Gap between the airframe at `point` and the subject's body, a cylinder on the ground.
+
+    The gap is to the body, not to the estimate's centre: beside a standing subject it is
+    the horizontal distance, above its head the height over the head.
+    """
+
+    horizontal_m = math.hypot(
+        float(point[0]) - float(subject_world[0]),
+        float(point[1]) - float(subject_world[1]),
+    )
+    outside_radius_m = max(0.0, horizontal_m - float(subject_radius_m))
+    above_head_m = max(0.0, float(point[2]) - float(subject_height_m))
+
+    return math.hypot(outside_radius_m, above_head_m) - float(
+        WaypointParams.ARC_AIRFRAME_RADIUS_M,
+    )
 
 
 class PathBuilderMixin:
@@ -296,6 +316,19 @@ class PathBuilderMixin:
         if farthest_m > band_top_m + BAND_TOP_TOLERANCE_M:
             return float('inf')
 
+        # A hard floor, not a cost: the subject keeps walking after the arc is fixed and the
+        # estimate it is built on is off by up to the margin, so the floor carries both.
+        clearance_floor_m = float(WaypointParams.ARC_MIN_SUBJECT_CLEARANCE_M) + float(
+            WaypointParams.ARC_SUBJECT_ESTIMATE_MARGIN_M,
+        )
+        subject_radius_m, subject_height_m = self._arc_subject_size()
+        nearest_clearance_m = min(
+            subject_body_clearance_m(point, target_world, subject_radius_m, subject_height_m)
+            for point in arc_pts
+        )
+        if nearest_clearance_m < clearance_floor_m:
+            return float('inf')
+
         tx, ty, tz = (
             float(target_world[0]),
             float(target_world[1]),
@@ -544,7 +577,9 @@ class PathBuilderMixin:
 
         return (tx + dx * scale, ty + dy * scale, z)
 
-    def generate_cinematographic_waypoints(self):
+    def generate_cinematographic_waypoints(self, planned_arc=None):
+        """Rebuild the route with the filming arc; `planned_arc` replaces solving one."""
+
         if self.start_pos is None:
             return
 
@@ -609,14 +644,31 @@ class PathBuilderMixin:
 
         prev_static = static_world[start_idx - 1] if start_idx - 1 >= 0 else None
         next_static = static_world[end_idx + 1] if end_idx + 1 < len(static_world) else None
+        # An arc entering at the first mission waypoint has no waypoint before it; without a
+        # lead-in from takeoff the route would start on the arc and filming would begin there.
+        # The start pose is on the ground, so the lead-in leaves at the entry waypoint's altitude.
+        lead_in_start = prev_static
+        if lead_in_start is None and self.start_pos is not None:
+            lead_in_start = (self.start_pos[0], self.start_pos[1], start_wp[2])
+
+        room_arc = planned_arc
+        if room_arc is None:
+            room_arc = self._solve_room_arc(start_wp, end_wp, target_world)
 
         chosen_radius = None
 
-        if bool(self.enable_cost_optimization):
+        if room_arc is None and bool(self.enable_cost_optimization):
             chosen_radius, candidate_costs = self._choose_arc_radius(start_wp, end_wp, target_world)
             self._log_arc_radius_choice(chosen_radius, candidate_costs)
 
-        if chosen_radius is None:
+        if room_arc is not None:
+            cinematographic_waypoints = list(room_arc.points)
+            focus_distance = max(
+                math.dist(point, target_world) for point in cinematographic_waypoints
+            )
+            arc_start = cinematographic_waypoints[0]
+            arc_end = cinematographic_waypoints[-1]
+        elif chosen_radius is None:
             focus_distance, arc_start, arc_end, cinematographic_waypoints = (
                 self._build_anchor_distance_arc(
                     static_world,
@@ -640,11 +692,17 @@ class PathBuilderMixin:
                 chosen_radius,
             )
 
+        self._publish_room_arc(room_arc)
         self.viz_data['arc_start'] = arc_start
         self.viz_data['arc_end'] = arc_end
 
         has_cinematic_arc = bool(cinematographic_waypoints)
         self.generated_arc_length = len(cinematographic_waypoints) if has_cinematic_arc else 0
+
+        if room_arc is not None and has_cinematic_arc:
+            # The room arc keeps both end points in the route, so the framing window spans one
+            # step fewer than the point count; today's arc drops its end points and spans more.
+            self.generated_arc_length -= 1
 
         if cinematographic_waypoints:
             self.anchor_start_world = arc_start
@@ -675,15 +733,24 @@ class PathBuilderMixin:
         transition_out = []
 
         if cinematographic_waypoints:
-            if prev_static is not None:
+            if lead_in_start is not None:
                 prev_prev = static_world[start_idx - 2] if start_idx - 2 >= 0 else None
+
+                if room_arc is not None:
+                    transition_target_index = 0
+                else:
+                    transition_target_index = 1
+
+                next_dynamic_index = transition_target_index + 1
                 next_dynamic = (
-                    cinematographic_waypoints[2] if len(cinematographic_waypoints) > 1 else None
+                    cinematographic_waypoints[next_dynamic_index]
+                    if len(cinematographic_waypoints) > next_dynamic_index
+                    else None
                 )
 
                 transition_in = self._build_bezier_transition(
-                    prev_static,
-                    cinematographic_waypoints[1],
+                    lead_in_start,
+                    cinematographic_waypoints[transition_target_index],
                     prev_point=prev_prev,
                     next_point=next_dynamic,
                 )
@@ -693,14 +760,15 @@ class PathBuilderMixin:
 
             if first_suffix is not None:
                 cine_waypoints_len = len(cinematographic_waypoints)
+                transition_source_offset = 1 if room_arc is not None else 2
                 prev_dynamic = (
-                    cinematographic_waypoints[cine_waypoints_len - 2]
-                    if cine_waypoints_len > 1
+                    cinematographic_waypoints[cine_waypoints_len - transition_source_offset]
+                    if cine_waypoints_len >= transition_source_offset
                     else None
                 )
                 prev_prev_dynamic = (
-                    cinematographic_waypoints[cine_waypoints_len - 3]
-                    if cine_waypoints_len > 2
+                    cinematographic_waypoints[cine_waypoints_len - transition_source_offset - 1]
+                    if cine_waypoints_len > transition_source_offset
                     else None
                 )
 
@@ -756,7 +824,13 @@ class PathBuilderMixin:
             self.viz_data['combined_world'] = combined_world
 
         origin = self.origin_offset if self.origin_offset is not None else (0.0, 0.0, 0.0)
-        combined_world = self._remove_anchor_points_from_waypoints(combined_world, origin=origin)
+
+        if room_arc is None:
+            combined_world = self._remove_anchor_points_from_waypoints(
+                combined_world,
+                origin=origin,
+            )
+
         self.dynamic_waypoints = [
             (wp[0] - origin[0], wp[1] - origin[1], wp[2] - origin[2]) for wp in combined_world
         ]
