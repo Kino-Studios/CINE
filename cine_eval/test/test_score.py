@@ -121,3 +121,39 @@ def test_provenance_marks_the_bag_ending_unknown_for_a_record_extracted_before_i
     score = score_run(FIXTURE)
 
     assert score.provenance['bag']['last_message_s'] == 'unknown'
+
+
+def _fixture_with_scenario(tmp_path, scenario_name):
+    run_directory = tmp_path / scenario_name
+    shutil.copytree(FIXTURE, run_directory)
+    world_file = run_directory / 'far_post_only.sdf'
+    world_file.write_text(
+        '<sdf version="1.9"><world name="cine_field"><model name="far_post"><static>true</static>'
+        '<pose>500 500 1 0 0 0</pose><link name="link"><collision name="collision"><geometry>'
+        '<box><size>1 1 2</size></box></geometry></collision></link></model></world></sdf>',
+    )
+    record = json.loads((run_directory / 'record.json').read_text())
+    record['metadata']['run'] = {'scenario': scenario_name, 'world_file': str(world_file)}
+    (run_directory / 'record.json').write_text(json.dumps(record))
+
+    return run_directory
+
+
+def test_hall_run_scores_the_subject_with_the_sofa_radius_when_only_the_cylinder_models_it(
+    tmp_path,
+):
+    hall = score_run(_fixture_with_scenario(tmp_path, 'hall'))
+    open_field = score_run(_fixture_with_scenario(tmp_path, 'open_field'))
+
+    assert hall.settings['subject_radius_m'] == 0.46
+    assert open_field.settings['subject_radius_m'] == 0.28
+    hall_clearance = hall.channels['clearance'].summary['min_subject_clearance_m']
+    default_clearance = open_field.channels['clearance'].summary['min_subject_clearance_m']
+    assert hall_clearance < default_clearance - 0.01
+
+
+def test_an_unknown_scenario_is_scored_with_the_default_subject_and_a_warning(tmp_path, caplog):
+    score = score_run(_fixture_with_scenario(tmp_path, 'garage'))
+
+    assert score.settings['subject_radius_m'] == 0.28
+    assert "scenario 'garage' is not in" in caplog.text

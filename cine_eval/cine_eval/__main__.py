@@ -19,6 +19,8 @@ EXIT_USAGE = 2
 EXIT_ENVIRONMENT = 3
 EXIT_UNREADABLE = 4
 COMMITTED_DIGEST_VARIABLE = 'CINE_EVAL_PLAN_COMMITTED_DIGEST'
+RUNNER_RESULT_FILE = 'result.json'
+REAL_TIME_FACTOR_KEY = 'real_time_factor'
 
 
 def _emit(as_json: bool, payload: dict, text: str) -> None:
@@ -136,6 +138,26 @@ def _run_score(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _gate_run_metadata(run_directory: Path) -> dict:
+    """The run's ``run.json``, plus the cloud runner's measured real-time factor if it has none.
+
+    ``run.json`` is written at launch, before the factor is known. The cloud runner measures it
+    over the flight and writes ``result.json`` one directory above the record before scoring;
+    its ``mean`` is simulated over wall-clock time across the whole flight.
+    """
+
+    run_metadata = dict(load(run_directory).metadata.get('run', {}))
+    runner_result_path = run_directory.resolve().parent / RUNNER_RESULT_FILE
+    if REAL_TIME_FACTOR_KEY in run_metadata or not runner_result_path.exists():
+        return run_metadata
+
+    measured = json.loads(runner_result_path.read_text()).get(REAL_TIME_FACTOR_KEY)
+    if isinstance(measured, dict) and measured.get('mean') is not None:
+        run_metadata[REAL_TIME_FACTOR_KEY] = float(measured['mean'])
+
+    return run_metadata
+
+
 def _run_gate(arguments: argparse.Namespace) -> int:
     from cine_eval.gate import judge
     from cine_eval.score import read_score
@@ -145,7 +167,7 @@ def _run_gate(arguments: argparse.Namespace) -> int:
 
     try:
         score = read_score(run_directory)
-        run_metadata = load(run_directory).metadata.get('run', {})
+        run_metadata = _gate_run_metadata(run_directory)
     except (OSError, RecordError, KeyError, ValueError) as exception:
         return _fail(
             f'cannot read the scored run {_shown(run_directory)} (run `score` first): {exception}',

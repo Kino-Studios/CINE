@@ -12,12 +12,15 @@ import cine_eval.extract as extract_module  # noqa: E402
 from cine_eval.channels.focus import ANCHOR_DISTANCE_FIELD  # noqa: E402
 from cine_eval.extract import BagError, _to_stream, _TopicSamples, extract  # noqa: E402
 from cine_eval.record import (  # noqa: E402
+    DETECTIONS,
     DRONE_ESTIMATE,
     DRONE_TRUE,
     FOCUS_TARGET,
     FRAMING_ACTIVE,
     SUBJECT_TRUE,
 )
+from geometry_msgs.msg import Point32, PolygonStamped  # noqa: E402
+from rclpy.serialization import serialize_message  # noqa: E402
 from std_msgs.msg import Float32  # noqa: E402
 
 FIXTURE_BAG = Path(__file__).parent / 'fixtures' / 'short_flight'
@@ -63,7 +66,7 @@ def test_extract_records_provenance_and_skipped_topics():
     record = extract(FIXTURE_BAG)
 
     assert record.metadata['bag_name'] == 'short_flight'
-    assert record.metadata['extractor_version'] == '1'
+    assert record.metadata['extractor_version'] == '2'
     assert record.metadata['reindexed'] is False
     assert len(record.metadata['bag_sha1']) == 40
     assert 'run' not in record.metadata
@@ -218,6 +221,64 @@ def test_reindex_warnings_keep_only_warning_and_error_lines():
         '[WARN] [2] chunk 3 truncated',
         '[ERROR] [3] bad',
     ]
+
+
+def test_detection_centre_point_becomes_the_detection_stream_with_its_pixel():
+    assert extract_module.TOPIC_STREAMS['/object_detection/center_point'] == DETECTIONS
+    centre = PolygonStamped()
+    centre.polygon.points = [Point32(x=516.4, y=287.2, z=0.0)]
+
+    fields = extract_module.CONVERTERS['geometry_msgs/msg/PolygonStamped'](centre)
+
+    assert fields['center_pixel'] == pytest.approx([516.4, 287.2], abs=1e-3)
+
+
+def test_detection_without_a_point_records_a_missing_pixel():
+    fields = extract_module.CONVERTERS['geometry_msgs/msg/PolygonStamped'](PolygonStamped())
+
+    assert np.isnan(fields['center_pixel']).all()
+
+
+def _bag_with_two_detections(bag: Path) -> Path:
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id='mcap'),
+        rosbag2_py.ConverterOptions('cdr', 'cdr'),
+    )
+    writer.create_topic(
+        rosbag2_py.TopicMetadata(
+            id=0,
+            name='/object_detection/center_point',
+            type='geometry_msgs/msg/PolygonStamped',
+            serialization_format='cdr',
+        ),
+    )
+
+    for stamp_s, receive_s, pixel_x in ((1.8, 2.2, 516.0), (19.5, 19.6, 552.0)):
+        centre = PolygonStamped()
+        centre.header.frame_id = 'pi_camera'
+        centre.header.stamp.sec = int(stamp_s)
+        centre.header.stamp.nanosec = round((stamp_s - int(stamp_s)) * 1e9)
+        centre.polygon.points = [Point32(x=pixel_x, y=287.0, z=0.0)]
+        writer.write(
+            '/object_detection/center_point',
+            serialize_message(centre),
+            round(receive_s * 1e9),
+        )
+
+    del writer
+
+    return bag
+
+
+def test_extract_times_detections_by_header_stamp_and_keeps_their_receive_time(tmp_path):
+    record = extract(_bag_with_two_detections(tmp_path / 'detections'))
+
+    detections = record.streams[DETECTIONS]
+    assert detections.time.tolist() == pytest.approx([1.8, 19.5])
+    assert detections.receive_time.tolist() == pytest.approx([2.2, 19.6])
+    np.testing.assert_allclose(detections.fields['center_pixel'], [[516.0, 287.0], [552.0, 287.0]])
+    assert '/object_detection/center_point' not in record.metadata['skipped_topics']
 
 
 def test_anchor_focus_distance_becomes_the_field_the_focus_channel_reads():

@@ -34,7 +34,7 @@ from cine_eval.record import (
     validate,
 )
 
-EXTRACTOR_VERSION = '1'
+EXTRACTOR_VERSION = '2'
 BAG_METADATA_FILE = 'metadata.yaml'
 RUN_FILE = 'run.json'
 MIXED_STAMP_SOURCE = 'mixed'
@@ -53,10 +53,23 @@ TOPIC_STREAMS: dict[str, str] = {
 FALLBACK_TOPIC_STREAMS: dict[str, str] = {
     '/vio/odometry': DRONE_ESTIMATE,
 }
+BASELINE_FRAMING_TOPIC = '/cinematography/baseline_framing_active'
 
 
 class BagError(Exception):
     """The bag cannot be read into a flight record."""
+
+
+def topic_streams_for(run_metadata: dict) -> dict[str, str]:
+    """TOPIC_STREAMS, plus a baseline run's filming window (its framing_active stays false)."""
+
+    if run_metadata.get('launch_arguments', {}).get('method') != 'baseline':
+        return TOPIC_STREAMS
+
+    return {
+        **{topic: name for topic, name in TOPIC_STREAMS.items() if name != FRAMING_ACTIVE},
+        BASELINE_FRAMING_TOPIC: FRAMING_ACTIVE,
+    }
 
 
 def _xyz(vector) -> list[float]:
@@ -90,6 +103,16 @@ def _point(message) -> dict:
     return {'position': _xyz(message)}
 
 
+def _polygon_first_point(message) -> dict:
+    """The detector's centre pixel: the one point of a ``/object_detection/center_point`` polygon."""
+
+    points = message.polygon.points
+    if not points:
+        return {'center_pixel': [float('nan'), float('nan')]}
+
+    return {'center_pixel': [points[0].x, points[0].y]}
+
+
 def _bool(message) -> dict:
     return {'active': bool(message.data)}
 
@@ -103,6 +126,7 @@ CONVERTERS: dict[str, Callable[[object], dict]] = {
     'nav_msgs/msg/Odometry': _odometry,
     'geometry_msgs/msg/PointStamped': _point_stamped,
     'geometry_msgs/msg/Point': _point,
+    'geometry_msgs/msg/PolygonStamped': _polygon_first_point,
     'std_msgs/msg/Bool': _bool,
     'std_msgs/msg/Float32': _float32,
 }
@@ -199,7 +223,7 @@ def _read_topics(
         raise BagError(f'{bag_directory}: cannot open bag: {exception}') from None
 
     topic_types = {topic.name: topic.type for topic in reader.get_all_topics_and_types()}
-    wanted = TOPIC_STREAMS.keys() | FALLBACK_TOPIC_STREAMS.keys()
+    wanted = TOPIC_STREAMS.keys() | FALLBACK_TOPIC_STREAMS.keys() | {BASELINE_FRAMING_TOPIC}
     converted_types = {
         topic: topic_type
         for topic, topic_type in topic_types.items()
@@ -335,6 +359,15 @@ def extract(bag_directory: Path) -> FlightRecord:
     with _readable_bag(bag_directory) as (readable_directory, reindexed, reindex_warnings):
         samples_by_topic, skipped_topics, span = _read_topics(bag_directory, readable_directory)
 
+    run_file = bag_directory / RUN_FILE
+    run_metadata = None
+
+    if run_file.exists():
+        try:
+            run_metadata = json.loads(run_file.read_text())
+        except json.JSONDecodeError as exception:
+            raise BagError(f'{run_file}: not valid JSON: {exception}') from None
+
     streams: dict[str, Stream] = {}
     foreign_clock_topics: list[str] = []
 
@@ -345,7 +378,7 @@ def extract(bag_directory: Path) -> FlightRecord:
 
         streams[name] = _to_stream(name, samples)
 
-    for topic, name in TOPIC_STREAMS.items():
+    for topic, name in topic_streams_for(run_metadata or {}).items():
         if topic in samples_by_topic:
             add_stream(topic, name)
 
@@ -366,12 +399,9 @@ def extract(bag_directory: Path) -> FlightRecord:
         'reindex_warnings': reindex_warnings,
         **span,
     }
-    run_file = bag_directory / RUN_FILE
-    if run_file.exists():
-        try:
-            metadata['run'] = json.loads(run_file.read_text())
-        except json.JSONDecodeError as exception:
-            raise BagError(f'{run_file}: not valid JSON: {exception}') from None
+
+    if run_metadata is not None:
+        metadata['run'] = run_metadata
 
         if TRANSFORMS_KEY in metadata['run']:
             metadata[TRANSFORMS_KEY] = metadata['run'][TRANSFORMS_KEY]

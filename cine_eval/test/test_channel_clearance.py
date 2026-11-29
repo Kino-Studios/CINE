@@ -3,7 +3,7 @@ import pytest
 from cine_eval.channels.clearance import score_clearance
 from cine_eval.record import DRONE_TRUE, SUBJECT_TRUE, FlightRecord, Stream
 from cine_eval.scene import Box
-from cine_eval.settings import load_scoring_settings
+from cine_eval.settings import load_scoring_settings, subject_overrides_for_scenario
 
 TIME = np.arange(0.0, 10.0 + 1e-9, 0.02)
 SETTINGS = load_scoring_settings()
@@ -311,3 +311,19 @@ def test_subject_coverage_does_not_count_an_interpolated_gap_as_covered():
     result = score_clearance(FlightRecord(streams=streams), SETTINGS, [WALL], WORLD_FRAME)
 
     assert result.summary['subject_covered_share'] == pytest.approx(0.8, abs=0.01)
+
+
+def test_sofa_sized_subject_is_not_scored_as_contact_at_one_metre():
+    sofa_settings = load_scoring_settings(subject_overrides_for_scenario('hall'))
+    drone = _hover(1.46, 0.0, 0.6)
+    subject = _hover(0.0, 0.0, 0.56)
+
+    result = score_clearance(_record(drone, subject), sofa_settings, [FAR_POST], WORLD_FRAME)
+
+    assert result.summary['min_subject_clearance_m'] == pytest.approx(1.0 - 0.25, abs=0.02)
+    assert result.summary['collision_free'] == 1.0
+
+
+def test_a_scenario_without_a_subject_keeps_the_scoring_file_subject():
+    assert subject_overrides_for_scenario('open_field') == {}
+    assert subject_overrides_for_scenario(None) == {}

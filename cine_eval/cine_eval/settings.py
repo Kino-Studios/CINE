@@ -1,10 +1,18 @@
 """Scoring and gate settings, read from the JSON files in ``cine_config``."""
 
+import json
+import logging
 from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 
 from cine_config.config_loader import ConfigLoader
 
 from cine_config import load
+from cine_eval.scene import repo_root
+
+SCENARIO_CATALOG = Path('cine_gazebo/config/sim_scenarios.json')
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,33 @@ def load_scoring_settings(overrides: dict | None = None) -> ScoringSettings:
         raise ValueError(f'unknown scoring settings: {", ".join(unknown)}')
 
     return replace(settings, **overrides)
+
+
+def subject_overrides_for_scenario(scenario_name: str | None) -> dict:
+    """The subject size a scenario declares in the sim catalog, as scoring overrides.
+
+    Empty when the run names no scenario or the scenario declares no subject, so the
+    ``subject_*`` values in scoring.json apply.
+    """
+
+    if not scenario_name:
+        return {}
+
+    catalog = json.loads((repo_root() / SCENARIO_CATALOG).read_text(encoding='utf-8'))
+    if scenario_name not in catalog:
+        logger.warning(
+            "scenario '%s' is not in %s: scoring with the subject size in scoring.json",
+            scenario_name,
+            SCENARIO_CATALOG,
+        )
+
+        return {}
+
+    subject = catalog[scenario_name].get('subject')
+    if not subject:
+        return {}
+
+    return {'subject_radius_m': subject['radius_m'], 'subject_height_m': subject['height_m']}
 
 
 def load_gate_thresholds() -> GateThresholds:

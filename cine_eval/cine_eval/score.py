@@ -18,7 +18,11 @@ from cine_eval.channels.motion import score_motion
 from cine_eval.channels.result import OK, UNCHECKED, ChannelResult
 from cine_eval.record import RECORD_ARRAYS_FILE, load
 from cine_eval.scene import load_world, repo_root, resolve_world_path
-from cine_eval.settings import ScoringSettings, load_scoring_settings
+from cine_eval.settings import (
+    ScoringSettings,
+    load_scoring_settings,
+    subject_overrides_for_scenario,
+)
 
 CHANNELS: tuple[str, ...] = (
     'focus',
@@ -50,8 +54,12 @@ class RunScore:
 
 def score_run(run_directory: Path, settings: ScoringSettings | None = None) -> RunScore:
     run_directory = Path(run_directory)
-    settings = settings if settings is not None else load_scoring_settings()
     record = load(run_directory)
+
+    if settings is None:
+        scenario_name = record.metadata.get('run', {}).get('scenario')
+        settings = load_scoring_settings(subject_overrides_for_scenario(scenario_name))
+
     world_path = resolve_world_path(record)
     root = repo_root()
     world_label = (
