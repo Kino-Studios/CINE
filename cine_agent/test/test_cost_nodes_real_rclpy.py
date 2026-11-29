@@ -79,11 +79,9 @@ node = CostFunctionCalculatorNode()
 odometry = Odometry()
 odometry.pose.pose.position.x = float('nan')
 odometry.pose.pose.orientation.w = 1.0
-node._odom_cb(odometry)
 center = PolygonStamped()
 center.polygon.points = [Point32(x=320.0, y=240.0)]
-node._center_cb(center)
-assert node._estimate_target_world_position(5.0) is None
+assert node._estimate_target_world_position(center, 5.0, odometry) is None
 node.destroy_node()
 rclpy.shutdown()
 """
@@ -98,7 +96,6 @@ rclpy.init(args=['--ros-args', '-p', 'camera_mount_forward_m:=0.10'])
 node = CostFunctionCalculatorNode()
 odometry = Odometry()
 odometry.pose.pose.orientation.w = 1.0
-node._odom_cb(odometry)
 center = PolygonStamped()
 center.polygon.points = [
     Point32(
@@ -106,12 +103,108 @@ center.polygon.points = [
         y=float(node.get_parameter('camera_cy').value),
     ),
 ]
-node._center_cb(center)
-estimate = node._estimate_target_world_position(5.0)
+estimate = node._estimate_target_world_position(center, 5.0, odometry)
 assert abs(estimate[0] - 5.10) < 1e-6, estimate
 node.destroy_node()
 rclpy.shutdown()
 """
+
+
+# The node publishes through a recorder so a check can count what reached the topic.
+TIMED_FRAMES_PRELUDE = """
+import numpy as np
+import rclpy
+from builtin_interfaces.msg import Time
+from cv_bridge import CvBridge
+from geometry_msgs.msg import Point32, PolygonStamped
+from nav_msgs.msg import Odometry
+from cine_agent.cost_functions.cost_functions import CostFunctionCalculatorNode
+
+
+class RecordingPublisher:
+    def __init__(self):
+        self.messages = []
+
+    def publish(self, message):
+        self.messages.append(message)
+
+
+def stamp(seconds):
+    return Time(sec=int(seconds), nanosec=round((seconds - int(seconds)) * 1e9))
+
+
+rclpy.init()
+node = CostFunctionCalculatorNode()
+published = RecordingPublisher()
+node._target_world_pub = published
+width = int(node.get_parameter('detection_image_width').value)
+height = int(node.get_parameter('detection_image_height').value)
+
+
+def send_depth(seconds):
+    image = np.full((height, width), 5.0, dtype=np.float32)
+    message = CvBridge().cv2_to_imgmsg(image, encoding='32FC1')
+    message.header.stamp = stamp(seconds)
+    node._depth_cb(message)
+
+
+def send_odometry(seconds):
+    odometry = Odometry()
+    odometry.header.stamp = stamp(seconds)
+    odometry.pose.pose.orientation.w = 1.0
+    node._odom_cb(odometry)
+
+
+def send_detection(seconds):
+    center = PolygonStamped()
+    center.header.stamp = stamp(seconds)
+    center.polygon.points = [Point32(x=width / 2.0, y=height / 2.0)]
+    node._center_cb(center)
+"""
+
+ESTIMATE_STAMPED_WITH_DETECTION_TIME = (
+    TIMED_FRAMES_PRELUDE
+    + """
+send_depth(12.5)
+send_odometry(12.5)
+send_detection(12.5)
+node._tick()
+stamp_published = published.messages[0].header.stamp
+assert (stamp_published.sec, stamp_published.nanosec) == (12, 500_000_000), stamp_published
+node.destroy_node()
+rclpy.shutdown()
+"""
+)
+
+OLD_DETECTION_NOT_REPROJECTED = (
+    TIMED_FRAMES_PRELUDE
+    + """
+send_depth(12.5)
+send_odometry(12.5)
+send_detection(12.5)
+node._tick()
+send_depth(12.6)
+send_odometry(12.6)
+node._tick()
+assert len(published.messages) == 1, published.messages
+node.destroy_node()
+rclpy.shutdown()
+"""
+)
+
+NO_ESTIMATE_WHEN_DEPTH_FAR_FROM_DETECTION = (
+    TIMED_FRAMES_PRELUDE
+    + """
+send_depth(12.0)
+send_depth(13.0)
+send_odometry(12.5)
+send_detection(12.5)
+node._tick()
+assert published.messages == [], published.messages
+node.destroy_node()
+rclpy.shutdown()
+"""
+)
 
 
 def _run_against_package_source(script):
@@ -155,5 +248,23 @@ def test_cost_node_places_the_subject_from_the_camera_mount_it_is_given():
 
 def test_cost_node_never_estimates_a_subject_position_from_a_non_finite_pose():
     result = _run_against_package_source(NO_SUBJECT_ESTIMATE_FROM_A_NON_FINITE_POSE)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_cost_node_estimate_is_stamped_with_detection_time():
+    result = _run_against_package_source(ESTIMATE_STAMPED_WITH_DETECTION_TIME)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_cost_node_does_not_reproject_an_old_detection_on_later_ticks():
+    result = _run_against_package_source(OLD_DETECTION_NOT_REPROJECTED)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_cost_node_publishes_no_estimate_when_depth_is_far_from_detection_time():
+    result = _run_against_package_source(NO_ESTIMATE_WHEN_DEPTH_FAR_FROM_DETECTION)
 
     assert result.returncode == 0, result.stderr

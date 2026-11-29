@@ -224,8 +224,11 @@ class CostCalculator:
         except PARAMETER_READ_ERRORS:
             return float(self.ImageParams.IMAGE_WIDTH), float(self.ImageParams.IMAGE_HEIGHT)
 
-    def _depth_pixel(self, pixel_u: float, pixel_v: float) -> tuple[int, int]:
-        height, width = self.depth_image.shape[:2]
+    def _depth_pixel(self, pixel_u: float, pixel_v: float, depth_image=None) -> tuple[int, int]:
+        if depth_image is None:
+            depth_image = self.depth_image
+
+        height, width = depth_image.shape[:2]
 
         try:
             detection_width = int(self.node.get_parameter('detection_image_width').value)
@@ -437,29 +440,58 @@ class CostCalculator:
         if self.depth_image is None:
             return
 
+        depth_value = self._center_depth_in(self.depth_image, self.center_point, self.bounding_box)
+        if depth_value is not None:
+            self.center_depth = depth_value
+
+    def _center_depth_in(self, depth_image, center_point, bounding_box) -> float | None:
         center_x, center_y = None, None
 
-        if self.center_point is not None and len(self.center_point.polygon.points) > 0:
-            center_x = int(self.center_point.polygon.points[0].x)
-            center_y = int(self.center_point.polygon.points[0].y)
-        elif self.bounding_box is not None and len(self.bounding_box.polygon.points) > 0:
-            points = self.bounding_box.polygon.points
+        if center_point is not None and len(center_point.polygon.points) > 0:
+            center_x = int(center_point.polygon.points[0].x)
+            center_y = int(center_point.polygon.points[0].y)
+        elif bounding_box is not None and len(bounding_box.polygon.points) > 0:
+            points = bounding_box.polygon.points
             if len(points) >= 2:
                 x_coords = [p.x for p in points]
                 y_coords = [p.y for p in points]
                 center_x = int(np.mean(x_coords))
                 center_y = int(np.mean(y_coords))
 
-        if center_x is not None and center_y is not None:
-            h, w = self.depth_image.shape[:2]
-            center_x, center_y = self._depth_pixel(center_x, center_y)
-            center_x = max(0, min(center_x, w - 1))
-            center_y = max(0, min(center_y, h - 1))
+        if center_x is None or center_y is None:
+            return None
 
-            depth_value = self.depth_image[center_y, center_x]
-            # Gazebo reports +inf past the far clip, which would place the subject at infinity.
-            if np.isfinite(depth_value) and depth_value > 0:
-                self.center_depth = float(depth_value)
+        h, w = depth_image.shape[:2]
+        center_x, center_y = self._depth_pixel(center_x, center_y, depth_image)
+        center_x = max(0, min(center_x, w - 1))
+        center_y = max(0, min(center_y, h - 1))
+
+        depth_value = depth_image[center_y, center_x]
+        # Gazebo reports +inf past the far clip, which would place the subject at infinity.
+        if np.isfinite(depth_value) and depth_value > 0:
+            return float(depth_value)
+
+        return None
+
+    def subject_depth_in(self, depth_image, center_point, bounding_box) -> float | None:
+        """The focus depth rule applied to one given frame instead of the latest one.
+
+        The subject box median, else the window around the centre, else the centre pixel;
+        unlike center_depth, the centre pixel is never carried over from an earlier frame.
+        """
+
+        if depth_image is None:
+            return None
+
+        neighbourhood_depth = self._median_depth_near_subject(
+            depth_image,
+            center_point,
+            bounding_box,
+        )
+        if neighbourhood_depth is not None:
+            return neighbourhood_depth
+
+        return self._center_depth_in(depth_image, center_point, bounding_box)
 
     def _compute_yaw_to_target(self) -> float | None:
         if self.position is None or self.target_world is None:
@@ -496,20 +528,23 @@ class CostCalculator:
         the torso.
         """
 
-        if self.depth_image is None or self.bounding_box is None:
+        return self._median_depth_in_box(self.depth_image, self.bounding_box)
+
+    def _median_depth_in_box(self, depth_image, bounding_box) -> float | None:
+        if depth_image is None or bounding_box is None:
             return None
 
-        if len(self.bounding_box.polygon.points) < 2:
+        if len(bounding_box.polygon.points) < 2:
             return None
 
-        h, w = self.depth_image.shape[:2]
+        h, w = depth_image.shape[:2]
 
-        points = self.bounding_box.polygon.points
+        points = bounding_box.polygon.points
         x_coords = [p.x for p in points]
         y_coords = [p.y for p in points]
 
-        x_min, y_min = self._depth_pixel(min(x_coords), min(y_coords))
-        x_max, y_max = self._depth_pixel(max(x_coords), max(y_coords))
+        x_min, y_min = self._depth_pixel(min(x_coords), min(y_coords), depth_image)
+        x_max, y_max = self._depth_pixel(max(x_coords), max(y_coords), depth_image)
         x_min = max(0, x_min)
         y_min = max(0, y_min)
         x_max = min(w - 1, x_max)
@@ -519,7 +554,7 @@ class CostCalculator:
 
         third_width = (x_max - x_min) // 3
         third_height = (y_max - y_min) // 3
-        depth_region = self.depth_image[
+        depth_region = depth_image[
             y_min + third_height : y_max - third_height + 1,
             x_min + third_width : x_max - third_width + 1,
         ]
@@ -533,22 +568,29 @@ class CostCalculator:
         return median_depth
 
     def get_median_depth_roi(self):
-        if self.depth_image is None:
+        return self._median_depth_near_subject(
+            self.depth_image,
+            self.center_point,
+            self.bounding_box,
+        )
+
+    def _median_depth_near_subject(self, depth_image, center_point, bounding_box) -> float | None:
+        if depth_image is None:
             return None
 
         # A fixed window wider than a distant subject's box is mostly background.
-        subject_depth = self.get_median_depth_object()
+        subject_depth = self._median_depth_in_box(depth_image, bounding_box)
         if subject_depth is not None:
             return subject_depth
 
         center_x = None
         center_y = None
 
-        if self.center_point is not None and len(self.center_point.polygon.points) > 0:
-            center_x = int(self.center_point.polygon.points[0].x)
-            center_y = int(self.center_point.polygon.points[0].y)
-        elif self.bounding_box is not None and len(self.bounding_box.polygon.points) >= 2:
-            points = self.bounding_box.polygon.points
+        if center_point is not None and len(center_point.polygon.points) > 0:
+            center_x = int(center_point.polygon.points[0].x)
+            center_y = int(center_point.polygon.points[0].y)
+        elif bounding_box is not None and len(bounding_box.polygon.points) >= 2:
+            points = bounding_box.polygon.points
             x_coords = [p.x for p in points]
             y_coords = [p.y for p in points]
             center_x = int(np.mean(x_coords))
@@ -557,8 +599,8 @@ class CostCalculator:
         if center_x is None or center_y is None:
             return None
 
-        h, w = self.depth_image.shape[:2]
-        center_x, center_y = self._depth_pixel(center_x, center_y)
+        h, w = depth_image.shape[:2]
+        center_x, center_y = self._depth_pixel(center_x, center_y, depth_image)
         half_size = int(max(1, self.CostParams.ROI_SIZE // 2))
 
         x_min = max(0, center_x - half_size)
@@ -568,7 +610,7 @@ class CostCalculator:
         if x_min > x_max or y_min > y_max:
             return None
 
-        depth_region = self.depth_image[y_min : y_max + 1, x_min : x_max + 1]
+        depth_region = depth_image[y_min : y_max + 1, x_min : x_max + 1]
         valid_depths = depth_region[np.isfinite(depth_region) & (depth_region > 0)]
         if valid_depths.size == 0:
             return None

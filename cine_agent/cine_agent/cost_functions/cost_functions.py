@@ -15,9 +15,11 @@ Additional publishers
 /cinematography/focus_roi_depth_median (std_msgs/Float32)
     Median depth over the ROI window around the centre point, metres.
 /cinematography/subject_position (geometry_msgs/PointStamped)
-    Estimated world-frame position of the subject, back-projected from the
-    centre pixel and current odometry; frame_id matches the ``frame_id``
-    parameter (default ``"map"``).
+    Estimated world-frame position of the subject, back-projected from each new
+    detection's centre pixel through the depth image and odometry nearest the
+    detection's stamp, and stamped with that detection's time; at most one
+    estimate per detection. frame_id matches the ``frame_id`` parameter
+    (default ``"map"``).
 
 Camera intrinsics are declared as node parameters (``camera_fx``, ``camera_fy``,
 ``camera_cx``, ``camera_cy``) and default to values from ``CinematographyParams``.
@@ -38,7 +40,12 @@ from std_msgs.msg import Bool, Float32
 from cine_msgs.msg import CinematographyCosts
 
 from .cost_calculator import CostCalculator
+from .detection_pairing import DetectionPairer, PairedDetection, StampedHistory, stamp_seconds
 from .subject_projection import CameraIntrinsics, camera_pixel_to_world
+
+# The detector stamps a detection's box and centre with its camera frame's stamp.
+SAME_FRAME_TOLERANCE_S = 1e-3
+BOUNDING_BOX_HISTORY_LENGTH = 10
 
 
 class CostFunctionCalculatorNode(Node):
@@ -57,7 +64,8 @@ class CostFunctionCalculatorNode(Node):
         self._framing_active = False
         self.cost_calculator = CostCalculator(self)
         self.cost_calculator.update_framing_active(self._framing_active)
-        self._last_odom: Odometry | None = None
+        self._detection_pairer = DetectionPairer()
+        self._bounding_boxes = StampedHistory(max_length=BOUNDING_BOX_HISTORY_LENGTH)
         self.declare_parameter('frame_id', 'map')
 
         self.declare_parameter('image_width', self.params.IMAGE_WIDTH)
@@ -147,6 +155,7 @@ class CostFunctionCalculatorNode(Node):
 
             depth = bridge.imgmsg_to_cv2(msg, desired_encoding='32FC1')
             self.cost_calculator.update_depth_image(depth)
+            self._detection_pairer.add_depth_image(stamp_seconds(msg.header.stamp), depth)
         except CvBridgeError as error:
             self.get_logger().warn(f'depth image conversion failed: {error}')
 
@@ -154,16 +163,18 @@ class CostFunctionCalculatorNode(Node):
 
     def _center_cb(self, msg: PolygonStamped):
         self.cost_calculator.update_center_point(msg)
+        self._detection_pairer.add_detection(stamp_seconds(msg.header.stamp), msg)
 
     def _bbox_cb(self, msg: PolygonStamped):
         self.cost_calculator.update_bounding_box(msg)
+        self._bounding_boxes.add(stamp_seconds(msg.header.stamp), msg)
 
     def _dims_cb(self, msg: PolygonStamped):
         self.cost_calculator.update_dimensions(msg)
 
     def _odom_cb(self, msg: Odometry):
         self.cost_calculator.update_odometry(msg)
-        self._last_odom = msg
+        self._detection_pairer.add_odometry(stamp_seconds(msg.header.stamp), msg)
 
     def _light_cb(self, msg: Vector3Stamped):
         self.cost_calculator.update_light_vector(msg)
@@ -196,17 +207,12 @@ class CostFunctionCalculatorNode(Node):
             msg.data = float(focus_depth)
             self._focus_depth_pub.publish(msg)
 
-        target_world = self._estimate_target_world_position(focus_depth)
-        self.cost_calculator.update_target_world(target_world)
+        if self.cost_calculator.center_point is None:
+            self.cost_calculator.update_target_world(None)
 
-        if target_world is not None:
-            msg = PointStamped()
-            msg.header.stamp = now_msg
-            msg.header.frame_id = frame_id
-            msg.point.x = float(target_world[0])
-            msg.point.y = float(target_world[1])
-            msg.point.z = float(target_world[2])
-            self._target_world_pub.publish(msg)
+        paired = self._detection_pairer.take_paired()
+        if paired is not None:
+            self._publish_subject_estimate(paired, frame_id)
 
         result = self.cost_calculator.calculate_cost()
         if result is None:
@@ -237,21 +243,47 @@ class CostFunctionCalculatorNode(Node):
         )
         self._pub.publish(msg)
 
-    def _estimate_target_world_position(self, depth_m: float | None):
+    def _publish_subject_estimate(self, paired: PairedDetection, frame_id: str):
+        _, bounding_box = self._bounding_boxes.settled_closest(
+            paired.stamp_s,
+            SAME_FRAME_TOLERANCE_S,
+        )
+        depth_m = self.cost_calculator.subject_depth_in(
+            paired.depth_image,
+            paired.detection,
+            bounding_box,
+        )
+        target_world = self._estimate_target_world_position(
+            paired.detection,
+            depth_m,
+            paired.odometry,
+        )
+        if target_world is None:
+            return
+
+        self.cost_calculator.update_target_world(target_world)
+        msg = PointStamped()
+        msg.header.stamp = paired.detection.header.stamp
+        msg.header.frame_id = frame_id
+        msg.point.x = float(target_world[0])
+        msg.point.y = float(target_world[1])
+        msg.point.z = float(target_world[2])
+        self._target_world_pub.publish(msg)
+
+    def _estimate_target_world_position(
+        self,
+        center_point: PolygonStamped,
+        depth_m: float | None,
+        odometry: Odometry,
+    ):
         if depth_m is None or not float(depth_m) > 0.0:
             return None
 
-        if self._last_odom is None:
+        if center_point is None or len(center_point.polygon.points) == 0:
             return None
 
-        if (
-            self.cost_calculator.center_point is None
-            or len(self.cost_calculator.center_point.polygon.points) == 0
-        ):
-            return None
-
-        u = float(self.cost_calculator.center_point.polygon.points[0].x)
-        v = float(self.cost_calculator.center_point.polygon.points[0].y)
+        u = float(center_point.polygon.points[0].x)
+        v = float(center_point.polygon.points[0].y)
 
         fx = float(self.get_parameter('camera_fx').value)
         fy = float(self.get_parameter('camera_fy').value)
@@ -261,8 +293,8 @@ class CostFunctionCalculatorNode(Node):
         if fx <= 0.0 or fy <= 0.0:
             return None
 
-        drone_pos = self._last_odom.pose.pose.position
-        drone_orientation = self._last_odom.pose.pose.orientation
+        drone_pos = odometry.pose.pose.position
+        drone_orientation = odometry.pose.pose.orientation
         mount_translation = self.params.CAMERA_MOUNT_TRANSLATION_M
         mount_offset = (
             float(self.get_parameter('camera_mount_forward_m').value),

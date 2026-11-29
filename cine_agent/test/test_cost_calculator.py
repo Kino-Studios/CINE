@@ -359,6 +359,31 @@ def test_subject_neighbourhood_depth_reads_the_subject_not_the_background_behind
     assert calculator.get_median_depth_roi() == 9.0
 
 
+def test_subject_depth_in_a_frame_reads_that_frame_not_the_latest(mock_node):
+    calculator = _calculator_with_thin_subject_in_front_of_a_hedge(mock_node)
+    earlier_frame = np.full((360, 640), 17.0, dtype=np.float32)
+    earlier_frame[150:201, 310:329] = 7.0
+
+    depth = calculator.subject_depth_in(
+        earlier_frame,
+        calculator.center_point,
+        calculator.bounding_box,
+    )
+
+    assert depth == 7.0
+
+
+def test_subject_depth_in_a_frame_never_reuses_an_earlier_centre_depth(mock_node):
+    calculator = CostCalculator(mock_node)
+    calculator.center_depth = 4.0
+    sky_only_frame = np.full((40, 40), np.inf, dtype=np.float32)
+    center_point = SimpleNamespace(
+        polygon=SimpleNamespace(points=[SimpleNamespace(x=20.0, y=20.0)]),
+    )
+
+    assert calculator.subject_depth_in(sky_only_frame, center_point, None) is None
+
+
 def _detection_message():
     from geometry_msgs.msg import Point32
 
