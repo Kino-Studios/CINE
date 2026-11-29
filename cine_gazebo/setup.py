@@ -5,6 +5,32 @@ from setuptools import setup
 
 package_name = 'cine_gazebo'
 share_directory = os.path.join('share', package_name)
+# Built from templates by the launch file and installed file by file below.
+DRONE_MODELS = ('cine_iris', 'cine_source_one')
+
+
+def room_model_files():
+    """(install directory, files) for every file of the room worlds' vendored models."""
+
+    entries = []
+
+    for directory, subdirectories, file_names in os.walk('models'):
+        subdirectories.sort()
+
+        if directory == 'models':
+            subdirectories[:] = [name for name in subdirectories if name not in DRONE_MODELS]
+            continue
+
+        if file_names:
+            entries.append(
+                (
+                    os.path.join(share_directory, directory),
+                    sorted(os.path.join(directory, name) for name in file_names),
+                ),
+            )
+
+    return entries
+
 
 setup(
     name=package_name,
@@ -25,6 +51,7 @@ setup(
             os.path.join(share_directory, 'models', 'cine_source_one', 'meshes'),
             glob('models/cine_source_one/meshes/*'),
         ),
+        *room_model_files(),
         (os.path.join(share_directory, 'config'), glob('config/*.yaml')),
         (os.path.join(share_directory, 'config', 'ardupilot'), glob('config/ardupilot/*.parm')),
     ],

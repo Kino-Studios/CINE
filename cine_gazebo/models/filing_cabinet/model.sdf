@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="filing_cabinet">
+    <static>true</static>
+    <link name="body">
+      <visual name="v0"><pose degrees="true">0.0000 0.0000 0.5200 0 0 0.0</pose><geometry><box><size>0.4600 0.6200 1.0400</size></box></geometry><material><ambient>0.72 0.73 0.72 1</ambient><diffuse>0.72 0.73 0.72 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v1"><pose degrees="true">0.0000 -0.3160 0.2000 0 0 0.0</pose><geometry><box><size>0.4200 0.0120 0.3000</size></box></geometry><material><ambient>0.78 0.79 0.78 1</ambient><diffuse>0.78 0.79 0.78 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v2"><pose degrees="true">0.0000 -0.3260 0.3000 0 0 0.0</pose><geometry><box><size>0.1600 0.0140 0.0180</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v3"><pose degrees="true">0.0000 -0.3160 0.5300 0 0 0.0</pose><geometry><box><size>0.4200 0.0120 0.3000</size></box></geometry><material><ambient>0.78 0.79 0.78 1</ambient><diffuse>0.78 0.79 0.78 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v4"><pose degrees="true">0.0000 -0.3260 0.6300 0 0 0.0</pose><geometry><box><size>0.1600 0.0140 0.0180</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v5"><pose degrees="true">0.0000 -0.3160 0.8600 0 0 0.0</pose><geometry><box><size>0.4200 0.0120 0.3000</size></box></geometry><material><ambient>0.78 0.79 0.78 1</ambient><diffuse>0.78 0.79 0.78 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v6"><pose degrees="true">0.0000 -0.3260 0.9600 0 0 0.0</pose><geometry><box><size>0.1600 0.0140 0.0180</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+    </link>
+  </model>
+</sdf>

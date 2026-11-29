@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="pallet">
+    <static>true</static>
+    <link name="body">
+      <visual name="runner0"><pose>0.000 -0.355 0.0600 0 0 0</pose>
+        <geometry><box><size>1.200 0.090 0.1200</size></box></geometry>
+        <material><ambient>0.45 0.32 0.19 1</ambient><diffuse>0.45 0.32 0.19 1</diffuse></material></visual>
+      <visual name="runner1"><pose>0.000 0.000 0.0600 0 0 0</pose>
+        <geometry><box><size>1.200 0.090 0.1200</size></box></geometry>
+        <material><ambient>0.45 0.32 0.19 1</ambient><diffuse>0.45 0.32 0.19 1</diffuse></material></visual>
+      <visual name="runner2"><pose>0.000 0.355 0.0600 0 0 0</pose>
+        <geometry><box><size>1.200 0.090 0.1200</size></box></geometry>
+        <material><ambient>0.45 0.32 0.19 1</ambient><diffuse>0.45 0.32 0.19 1</diffuse></material></visual>
+      <visual name="board0"><pose>0.000 -0.325 0.1325 0 0 0</pose>
+        <geometry><box><size>1.200 0.140 0.0250</size></box></geometry>
+        <material><ambient>0.66 0.50 0.31 1</ambient><diffuse>0.66 0.50 0.31 1</diffuse></material></visual>
+      <visual name="board1"><pose>0.000 -0.163 0.1325 0 0 0</pose>
+        <geometry><box><size>1.200 0.140 0.0250</size></box></geometry>
+        <material><ambient>0.66 0.50 0.31 1</ambient><diffuse>0.66 0.50 0.31 1</diffuse></material></visual>
+      <visual name="board2"><pose>0.000 0.000 0.1325 0 0 0</pose>
+        <geometry><box><size>1.200 0.140 0.0250</size></box></geometry>
+        <material><ambient>0.66 0.50 0.31 1</ambient><diffuse>0.66 0.50 0.31 1</diffuse></material></visual>
+      <visual name="board3"><pose>0.000 0.163 0.1325 0 0 0</pose>
+        <geometry><box><size>1.200 0.140 0.0250</size></box></geometry>
+        <material><ambient>0.66 0.50 0.31 1</ambient><diffuse>0.66 0.50 0.31 1</diffuse></material></visual>
+      <visual name="board4"><pose>0.000 0.325 0.1325 0 0 0</pose>
+        <geometry><box><size>1.200 0.140 0.0250</size></box></geometry>
+        <material><ambient>0.66 0.50 0.31 1</ambient><diffuse>0.66 0.50 0.31 1</diffuse></material></visual>
+      <collision name="collision"><pose>0 0 0.0725 0 0 0</pose><geometry><box><size>1.2 0.8 0.145</size></box></geometry></collision>
+    </link>
+  </model>
+</sdf>

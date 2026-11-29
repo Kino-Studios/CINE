@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="wooden_crate_02_large">
+    <static>true</static>
+    <link name="body">
+      <visual name="visual">
+        <pose>0 0 0 1.5708 0 0</pose>
+        <geometry><mesh><scale>1.4 1.4 1.4</scale><uri>model://wooden_crate_02/wooden_crate_02.gltf</uri></mesh></geometry>
+      </visual>
+      <collision name="collision">
+        <pose>0.000 0.000 0.311 0 0 0</pose>
+        <geometry><box><size>0.741 1.632 0.650</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

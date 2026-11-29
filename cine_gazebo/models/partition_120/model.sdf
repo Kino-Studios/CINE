@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="partition_120">
+    <static>true</static>
+    <link name="body">
+      <visual name="v0"><pose degrees="true">0.0000 0.0000 0.8000 0 0 0.0</pose><geometry><box><size>1.2000 0.0500 1.4000</size></box></geometry><material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular><pbr><metal><albedo_map>model://office_textures/rough_linen_diffuse.jpg</albedo_map><normal_map>model://office_textures/rough_linen_normal.jpg</normal_map><roughness_map>model://office_textures/rough_linen_rough.jpg</roughness_map><metalness>0.0</metalness></metal></pbr></material></visual>
+      <visual name="v1"><pose degrees="true">0.0000 0.0000 0.0500 0 0 0.0</pose><geometry><box><size>1.2000 0.0550 0.1000</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v2"><pose degrees="true">0.0000 0.0000 1.4850 0 0 0.0</pose><geometry><box><size>1.2000 0.0580 0.0300</size></box></geometry><material><ambient>0.62 0.64 0.66 1</ambient><diffuse>0.62 0.64 0.66 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+    </link>
+  </model>
+</sdf>

@@ -1,17 +1,79 @@
 # Third-party assets in the Gazebo world and drone model
 
-## Walking person (`subject` actor in `worlds/cine_field.sdf.template`)
+## Gazebo Fuel models in the worlds (`worlds/*.sdf.template`)
 
-- Asset: Gazebo Fuel model `Mingfei/actor`, version 1 (uploaded 2019-08-21), skin and
-  animation `meshes/walk.dae`.
-- Fetched by Gazebo at run time from
-  `https://fuel.gazebosim.org/1.0/Mingfei/models/actor/1/files/meshes/walk.dae`; the
-  version number in the URL pins it.
-- `walk.dae` SHA-256 on 2026-11-14:
-  `49af0df3a319d1cb8ca2cebf02dbd00f625e5d5bec820bc5e109925b18b65c6e` (2,277,322 bytes).
-- Author: Mingfei, on Gazebo Fuel (https://app.gazebosim.org/Mingfei/fuel/models/actor).
-- License: Creative Commons Attribution 4.0 International
-  (http://creativecommons.org/licenses/by/4.0/). Used unmodified.
+Fetched by Gazebo at run time from Gazebo Fuel; the version number in each URI pins it.
+Author: Open Robotics, on Gazebo Fuel (https://app.gazebosim.org/OpenRobotics). Licences
+read from the Fuel API (`license_name`) on 2026-11-28. Used unmodified; a world's
+collision boxes beside a model are this repository's own.
+
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/WoodenChair/1` (the subject in the outdoor worlds): Creative Commons Zero v1.0 Universal (CC0 1.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Lake House/3` (living_room building): Creative Commons Attribution 4.0 International (CC BY 4.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Indoor lightmap/3` (the textures of the office building below, fetched from Fuel at run time): Creative Commons Attribution 4.0 International (CC BY 4.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Depot/6` (hall building): Creative Commons Attribution 4.0 International (CC BY 4.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Dining Table/1` (living_room): Creative Commons Attribution 4.0 International (CC BY 4.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oven/1` (living_room): Creative Commons Attribution 4.0 International (CC BY 4.0).
+- `https://fuel.gazebosim.org/1.0/OpenRobotics/models/Refrigerator/1` (living_room): Creative Commons Attribution 4.0 International (CC BY 4.0).
+
+CC BY 4.0: http://creativecommons.org/licenses/by/4.0/. CC0 1.0:
+http://creativecommons.org/publicdomain/zero/1.0/.
+
+## Models vendored in `models/` for the room worlds
+
+The living_room, office and hall worlds include these as `model://<name>`, from
+`cine_gazebo/models/<name>/`. The proxy boxes beside them in each world are this
+repository's own.
+
+### Poly Haven models (CC0 1.0)
+
+Downloaded from Poly Haven (https://polyhaven.com), glTF at 1k textures, and wrapped in a
+`model.config` and `model.sdf` for Gazebo; the meshes and textures are unmodified except
+where an entry says otherwise. Every
+Poly Haven asset is released under CC0 1.0 (https://polyhaven.com/license).
+
+- `Barrel_01`: https://polyhaven.com/a/Barrel_01 (hall), CC0 1.0.
+- `Barrel_02`: https://polyhaven.com/a/Barrel_02 (hall), CC0 1.0.
+- `cardboard_box_01`: https://polyhaven.com/a/cardboard_box_01 (mesh used by `cardboard_box_01_large`), CC0 1.0.
+- `plastic_crate_02`: https://polyhaven.com/a/plastic_crate_02 (mesh used by `plastic_crate_02_large`), CC0 1.0.
+- `wooden_crate_02`: https://polyhaven.com/a/wooden_crate_02 (mesh used by `wooden_crate_02_large`), CC0 1.0.
+- `tool_cart`: https://polyhaven.com/a/tool_cart (hall), CC0 1.0.
+- `sofa_02`: https://polyhaven.com/a/sofa_02 (living_room), CC0 1.0.
+- `sofa_03`: https://polyhaven.com/a/sofa_03 (the hall's subject), CC0 1.0.
+- `modern_coffee_table_01`: https://polyhaven.com/a/modern_coffee_table_01 (hall, living_room), CC0 1.0.
+- `potted_plant_01`: https://polyhaven.com/a/potted_plant_01 (the office's subject; hall, living_room), CC0 1.0.
+- `potted_plant_02`: https://polyhaven.com/a/potted_plant_02 (living_room), CC0 1.0.
+- `side_table_01`: https://polyhaven.com/a/side_table_01 (living_room), CC0 1.0.
+- `mid_century_lounge_chair`: https://polyhaven.com/a/mid_century_lounge_chair (the living room's subject), CC0 1.0.
+- `desk_lamp_arm_01`: https://polyhaven.com/a/desk_lamp_arm_01 (living_room), CC0 1.0.
+- `desk_lamp_arm_01_grey`: https://polyhaven.com/a/desk_lamp_arm_01 (office), CC0 1.0; the same
+  mesh with its diffuse texture recoloured grey.
+- `cardboard_box_01_large`, `plastic_crate_02_large`, `wooden_crate_02_large` (hall): the
+  Poly Haven models above, scaled by 1.6, 2.0 and 1.4 in their `model.sdf`; they reference
+  the original folders' meshes.
+- `office_textures`: Poly Haven textures `ash_veneer` (https://polyhaven.com/a/ash_veneer),
+  `poly_wool_herringbone` (https://polyhaven.com/a/poly_wool_herringbone) and `rough_linen`
+  (https://polyhaven.com/a/rough_linen), 1k diffuse, normal and roughness maps, CC0 1.0,
+  shared by the procedural office models below.
+
+### Office building (CC BY 4.0, modified)
+
+- `office_building`: derived from Gazebo Fuel's `OpenRobotics/Indoor lightmap`, version 3
+  (https://app.gazebosim.org/OpenRobotics/fuel/models/Indoor%20lightmap/3), by Open
+  Robotics, licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Changes: the
+  three wall benches and the floor are removed from the mesh
+  (`meshes/indoor_lightmap_nobench.dae`) and the model is renamed. Its textures are not
+  copied: `model.sdf` points at the unmodified Fuel model's texture files, which
+  `docker/gazebo-sim/fetch_fuel_models.py` caches in the image.
+
+### Procedural models (this repository's own work)
+
+Built for these worlds from boxes, cylinders and generated meshes, with the Poly Haven
+textures in `office_textures`; no third-party geometry.
+
+- `pallet` (hall): a Euro-style pallet, 1.2 x 0.8 x 0.145 m.
+- `carpet` (office): the office floor carpet.
+- `copier`, `desk_dual`, `desk_std`, `filing_cabinet`, `meeting_table`, `office_chair`,
+  `partition_120`, `partition_180`, `water_cooler` (office): office furniture.
 
 ## Drone model (`models/cine_iris/model.sdf.template`)
 

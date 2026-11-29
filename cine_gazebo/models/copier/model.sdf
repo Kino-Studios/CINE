@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="copier">
+    <static>true</static>
+    <link name="body">
+      <visual name="v0"><pose degrees="true">0.0000 0.0000 0.3500 0 0 0.0</pose><geometry><box><size>0.6200 0.5800 0.7000</size></box></geometry><material><ambient>0.86 0.86 0.84 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v1"><pose degrees="true">0.0000 0.0000 0.9000 0 0 0.0</pose><geometry><box><size>0.6200 0.5800 0.4000</size></box></geometry><material><ambient>0.78 0.79 0.78 1</ambient><diffuse>0.78 0.79 0.78 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v2"><pose degrees="true">0.0000 0.0000 1.0850 0 0 0.0</pose><geometry><box><size>0.6200 0.5800 0.0300</size></box></geometry><material><ambient>0.12 0.12 0.13 1</ambient><diffuse>0.12 0.12 0.13 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      <visual name="v3"><pose degrees="true">0.0000 -0.2920 0.9500 0 0 0.0</pose><geometry><box><size>0.2800 0.0100 0.1200</size></box></geometry><material><ambient>0.2 0.4 0.55 1</ambient><diffuse>0.2 0.4 0.55 1</diffuse><specular>0.15 0.15 0.15 1</specular><emissive>0.1 0.2 0.3 1</emissive></material></visual>
+    </link>
+  </model>
+</sdf>

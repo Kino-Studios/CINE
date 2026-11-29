@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="modern_coffee_table_01">
+    <static>true</static>
+    <link name="body">
+      <visual name="visual">
+        <!-- glTF is Y-up and Gazebo loads it as-is; turn it Z-up. -->
+        <pose>0 0 0 1.5708 0 0</pose>
+        <geometry><mesh><uri>model://modern_coffee_table_01/modern_coffee_table_01.gltf</uri></mesh></geometry>
+      </visual>
+      <collision name="collision">
+        <pose>0.000 -0.000 0.195 0 0 0</pose>
+        <geometry><box><size>0.600 1.202 0.390</size></box></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>
