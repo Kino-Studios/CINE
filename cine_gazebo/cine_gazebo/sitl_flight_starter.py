@@ -88,13 +88,21 @@ class SitlFlightStarter(Node):
         super().__init__('sitl_flight_starter')
         share_directory = Path(get_package_share_directory('cine_gazebo'))
         nav_source = self.declare_parameter('nav_source', 'sim').value
+        takeoff_altitude_m = self.declare_parameter(
+            'takeoff_altitude_m',
+            StarterConfig.takeoff_altitude_m,
+        ).value
         pattern_file = self.declare_parameter(
             'excitation_pattern_file',
             str(share_directory / 'config' / 'excitation_pattern.yaml'),
         ).value
         self._excitation_pattern = load_excitation_pattern(pattern_file)
         self._starter = FlightStarter(
-            StarterConfig(nav_source=nav_source, excitation_pattern=self._excitation_pattern),
+            StarterConfig(
+                nav_source=nav_source,
+                takeoff_altitude_m=float(takeoff_altitude_m),
+                excitation_pattern=self._excitation_pattern,
+            ),
         )
 
         self.exit_code = None

@@ -148,7 +148,11 @@ def _node_parameters(node_call):
     )
     dictionary = next(element for element in parameters.elts if isinstance(element, ast.Dict))
 
-    return {key.value: ast.unparse(value) for key, value in zip(dictionary.keys, dictionary.values)}
+    return {
+        key.value: ast.unparse(value)
+        for key, value in zip(dictionary.keys, dictionary.values)
+        if isinstance(key, ast.Constant)
+    }
 
 
 def _cinematic_run_launch_arguments():
@@ -176,7 +180,7 @@ def test_mission_starts_the_cinematic_waypoint_generator_with_unscaled_waypoints
 
     assert node_call is not None
     assert _node_parameters(node_call) == {
-        'waypoints_file': 'str(_mission_waypoints_file(share_directory))',
+        'waypoints_file': 'str(_mission_waypoints_file(share_directory, scenario))',
         'odom_topic': 'odometry.odometry_topic',
         'publish_subject_position': 'False',
         'subject_wait_timeout_s': '30.0',
@@ -184,8 +188,8 @@ def test_mission_starts_the_cinematic_waypoint_generator_with_unscaled_waypoints
         'waypoint_xy_scale': '1.0',
         'waypoint_y_extra_scale': '1.0',
         'waypoint_z_scale': '1.0',
-        'world_bounds_min': '[-10.0, -10.0, 0.0]',
-        'world_bounds_max': '[10.0, 20.0, 3.5]',
+        'world_bounds_min': 'list(scenario.flight_bounds_min)',
+        'world_bounds_max': 'list(scenario.flight_bounds_max)',
         'use_sim_time': 'True',
         'simulate_object': 'False',
         'camera_fx': "float(DETECTION_CAMERA['detection_camera_fx'])",
@@ -204,3 +208,78 @@ def test_mission_no_longer_starts_a_filming_cue_node():
 
 def test_mission_runs_planner_in_manual_target_mode():
     assert _cinematic_run_launch_arguments()['flight_type'] == "'1'"
+
+
+def test_mission_sizes_the_planner_map_and_route_from_the_scenario():
+    arguments = _cinematic_run_launch_arguments()
+
+    assert {
+        name: arguments[name]
+        for name in (
+            'waypoints_file',
+            'map_size_x',
+            'map_size_y',
+            'map_size_z',
+            'planner_virtual_ceil_height',
+        )
+    } == {
+        'waypoints_file': 'str(_mission_waypoints_file(share_directory, scenario))',
+        'map_size_x': 'str(scenario.planner_map.size_x)',
+        'map_size_y': 'str(scenario.planner_map.size_y)',
+        'map_size_z': 'str(scenario.planner_map.size_z)',
+        'planner_virtual_ceil_height': 'str(scenario.planner_map.virtual_ceiling)',
+    }
+
+
+def test_flight_starter_takes_off_to_the_scenario_altitude():
+    # A room's ceiling sits near 2 m, so the outdoor 2.5 m takeoff would hit it.
+    parameters = _node_parameters(_node_call('sitl_flight_starter'))
+
+    assert parameters['takeoff_altitude_m'] == 'scenario.takeoff_altitude_m'
+
+
+def _launch_argument_default(name):
+    declaration = next(
+        node
+        for node in ast.walk(ast.parse(LAUNCH_FILE.read_text()))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, 'id', None) == 'DeclareLaunchArgument'
+        and getattr(node.args[0], 'value', None) == name
+    )
+
+    return next(
+        ast.unparse(keyword.value)
+        for keyword in declaration.keywords
+        if keyword.arg == 'default_value'
+    )
+
+
+def test_launch_flies_the_default_scenario_unless_one_is_named():
+    assert _launch_argument_default('scenario') == (
+        "EnvironmentVariable('CINE_SCENARIO', default_value=DEFAULT_SCENARIO)"
+    )
+
+
+def test_launch_takes_the_world_from_the_scenario_unless_one_is_named():
+    assert (
+        _launch_argument_default('world') == "EnvironmentVariable('CINE_WORLD', default_value='')"
+    )
+
+
+def test_launch_passes_the_scenario_subject_class_to_the_detector():
+    detector = next(
+        call
+        for call in ast.walk(ast.parse(LAUNCH_FILE.read_text()))
+        if isinstance(call, ast.Call)
+        and getattr(call.func, 'id', None) == 'Node'
+        and any(
+            keyword.arg == 'executable' and getattr(keyword.value, 'value', None) == 'bb_extractor'
+            for keyword in call.keywords
+        )
+    )
+    parameters = next(
+        ast.unparse(keyword.value) for keyword in detector.keywords if keyword.arg == 'parameters'
+    )
+
+    assert "'focus_object_id': scenario.subject.class_id" in parameters
+    assert 'if scenario.subject else []' in parameters

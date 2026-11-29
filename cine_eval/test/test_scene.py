@@ -44,6 +44,10 @@ def test_load_scene_names_the_included_runway_as_skipped():
     assert 'runway (include)' in skipped_models(TEMPLATE)
 
 
+def test_load_scene_names_a_versioned_fuel_include_by_its_name_not_its_version():
+    assert 'subject (include)' in skipped_models(TEMPLATE)
+
+
 def test_load_scene_honours_degrees_and_ignores_roll_and_pitch(tmp_path):
     world = tmp_path / 'w.sdf'
     world.write_text(

@@ -103,7 +103,9 @@ def _read_world(
 
     for include in world.findall('include'):
         uri = include.findtext('uri', default='?').strip()
-        skipped.append(f'{uri.rsplit("/", 1)[-1]} (include)')
+        # A Fuel URI ends in its version number, so the include's own name reads better.
+        label = (include.findtext('name') or '').strip() or uri.rsplit('/', 1)[-1]
+        skipped.append(f'{label} (include)')
 
     for model in world.findall('model'):
         if (model.findtext('static') or '').strip().lower() not in STATIC_FLAGS:

@@ -395,22 +395,16 @@ def test_rendered_world_spawns_cine_iris():
     assert world.find("world/include[name='cine_iris']/uri").text == 'model://cine_iris'
 
 
-def test_rendered_world_pins_the_walking_subject_to_fuel_version_one():
-    skin = _rendered_world(GUSTY).find("world/actor[@name='subject']/skin/filename")
+def test_rendered_world_pins_the_subject_chair_to_fuel_version_one():
+    uri = _rendered_world(GUSTY).find("world/include[name='subject']/uri")
 
-    assert (
-        skin.text == 'https://fuel.gazebosim.org/1.0/Mingfei/models/actor/1/files/meshes/walk.dae'
-    )
+    assert uri.text == 'https://fuel.gazebosim.org/1.0/OpenRobotics/models/WoodenChair/1'
 
 
-def test_rendered_world_walks_the_subject_round_a_closed_loop():
-    waypoints = _rendered_world(GUSTY).findall(
-        "world/actor[@name='subject']/script/trajectory/waypoint",
-    )
+def test_rendered_world_keeps_the_subject_chair_still():
+    static = _rendered_world(GUSTY).find("world/include[name='subject']/static")
 
-    first_position = waypoints[0].find('pose').text.split()[:3]
-    last_position = waypoints[-1].find('pose').text.split()[:3]
-    assert first_position == last_position
+    assert static.text == 'true'
 
 
 def test_bridge_carries_gazebo_clock_to_ros_clock():

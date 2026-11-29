@@ -104,7 +104,7 @@ def test_flight_that_never_leaves_the_pad_leaves_collision_freedom_unknown():
     assert 'collision_free unknown: ground not checked' in result.reason
 
 
-def test_drone_flying_through_the_walking_subject_is_a_collision():
+def test_drone_flying_through_the_moving_subject_is_a_collision():
     subject = _flight((0.0, 0.0, 0.0, 1.0), (10.0, 12.0, 0.0, 1.0))
     drone = _flight((0.0, 6.0, -5.0, 1.0), (10.0, 6.0, 5.0, 1.0))
 
@@ -123,13 +123,13 @@ def test_drone_crossing_the_subject_path_after_it_has_moved_on_is_clear():
     assert result.summary['collision_free'] == 1.0
 
 
-def test_subject_cylinder_spans_the_ground_to_head_height_whatever_the_pose_height():
+def test_subject_cylinder_spans_the_ground_to_chair_height_whatever_the_pose_height():
     subject = _hover(0.0, 0.0, 1.0)
     drone = _hover(0.0, 0.0, 2.5)
 
     result = score_clearance(_record(drone, subject), SETTINGS, [], WORLD_FRAME)
 
-    assert result.summary['min_subject_clearance_m'] == pytest.approx(2.5 - 1.8 - 0.25)
+    assert result.summary['min_subject_clearance_m'] == pytest.approx(2.5 - 0.8 - 0.25)
 
 
 def test_standing_on_the_pad_is_not_ground_contact():
@@ -181,17 +181,17 @@ def test_clearance_without_subject_stream_still_scores_static_and_ground():
 def test_subject_clearance_ignores_instants_outside_the_subject_span():
     short_time = TIME[TIME <= 5.0]
     streams = {
-        DRONE_TRUE: _stream(DRONE_TRUE, TIME, _hover(0.0, 0.0, 1.0)),
+        DRONE_TRUE: _stream(DRONE_TRUE, TIME, _hover(0.0, 0.0, 0.6)),
         SUBJECT_TRUE: _stream(
             SUBJECT_TRUE,
             short_time,
-            np.tile([4.0, 0.0, 1.0], (len(short_time), 1)),
+            np.tile([4.0, 0.0, 0.4], (len(short_time), 1)),
         ),
     }
 
     result = score_clearance(FlightRecord(streams=streams), SETTINGS, [], WORLD_FRAME)
 
-    assert result.summary['min_subject_clearance_m'] == pytest.approx(4.0 - 0.3 - 0.25)
+    assert result.summary['min_subject_clearance_m'] == pytest.approx(4.0 - 0.28 - 0.25)
 
 
 def test_subject_stream_covering_half_the_flight_leaves_collision_freedom_unknown():

@@ -12,9 +12,9 @@ import sys
 import urllib.request
 from pathlib import Path
 
-YOLO_FILE_NAME = 'yolov8n.pt'
-YOLO_URL = 'https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.pt'
-YOLO_SHA256 = 'f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36'
+YOLO_FILE_NAME = 'yolo11n.pt'
+YOLO_URL = 'https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt'
+YOLO_SHA256 = '0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1'
 
 # Hugging Face repository id to the commit it is pinned at. Each lands in
 # <weights-dir>/<repository id>, a directory the depth node's model_id can name directly.

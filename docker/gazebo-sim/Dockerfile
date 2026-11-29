@@ -220,6 +220,12 @@ RUN set -eux; \
         "depth-anything-3 @ git+https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
 
 COPY fetch_weights.py /opt/cine/fetch_weights.py
+
+# Baked in so a run never downloads the worlds' Fuel models (about 375 MB for living_room)
+# while Gazebo loads the world; Gazebo looks for them in GZ_FUEL_CACHE_PATH first.
+COPY fetch_fuel_models.py /opt/cine/fetch_fuel_models.py
+ENV GZ_FUEL_CACHE_PATH=/opt/gz-fuel
+RUN python3 /opt/cine/fetch_fuel_models.py --cache-dir "${GZ_FUEL_CACHE_PATH}"
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 

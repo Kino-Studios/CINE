@@ -3,9 +3,9 @@
 # Gazebo topic names come from model.sdf.template (camera, pose publisher) and gz-sim's
 # global clock; check them against `gz topic -l` on a running world.
 #
-# /gazebo/subject_pose has no entry: Gazebo computes a scripted actor's pose only while
-# rendering, never in the simulation state, so no Gazebo topic carries the walking
-# subject's pose. The subject_pose_publisher node replays the actor's script instead.
+# /gazebo/subject_pose has no entry: the subject is a static chair, so the
+# subject_pose_publisher node reads its pose once from the rendered world file and
+# republishes it.
 
 - ros_topic_name: /clock
   gz_topic_name: /clock

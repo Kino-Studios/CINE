@@ -11,8 +11,8 @@
   "clearance": {
     "airframe_radius_m": 0.25,
     "airframe_half_height_m": 0.1,
-    "subject_radius_m": 0.3,
-    "subject_height_m": 1.8,
+    "subject_radius_m": 0.28,
+    "subject_height_m": 0.8,
     "airborne_height_m": 0.5
   },
   "estimate": { "detection_stale_s": 0.5 }

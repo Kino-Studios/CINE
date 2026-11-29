@@ -64,9 +64,32 @@ desktop, run `xhost +local:root` first.
 | `--check`                | off     | Take off, fly to one setpoint 2 m away, and exit non-zero on failure.          |
 | `--json`                 | off     | Print one JSON object on stdout; the simulator's output goes to stderr.        |
 
-The launch file `cine_gazebo/launch/gazebo_sim.launch.py` has two more arguments the
-command does not pass: `world` (default `cine_field`) and `airframe` (default `iris`; see
-"Which drone is simulated").
+The launch file `cine_gazebo/launch/gazebo_sim.launch.py` has more arguments the command
+does not pass: `scenario` (default `living_room`; see "Scenarios and the subject"), `world`
+(default empty, meaning the scenario's own world; a different world is refused) and
+`airframe` (default `iris`; see "Which drone is simulated").
+
+## Scenarios and the subject
+
+A scenario, one entry in `cine_gazebo/config/sim_scenarios.json`, names the world, the wind,
+the mission waypoint file, the planner's map size and ceiling, the waypoint generator's
+flight bounds and the take-off altitude. Three are indoor rooms built from Gazebo Fuel
+models (credits in `cine_gazebo/models/ATTRIBUTION.md`):
+
+- `living_room` (the default): the ground floor of Fuel's Lake House, with a dining
+  table and a kitchen.
+- `office`: Fuel's Indoor lightmap room, with desks and cabinets.
+- `hall`: Fuel's Depot warehouse.
+
+The outdoor scenarios (`cine_field_mission`, `open_field`, `obstacles_near_subject`,
+`windy`) remain. Every subject stands still: in the outdoor worlds it is Fuel's
+WoodenChair, and the rooms film a mid-century lounge chair (`living_room`), a potted plant
+(`office`) and a sofa (`hall`). The drone finds it with the same detector the drone flies
+(CINE-Sensing's `gazebo` profile). The `subject_pose_publisher` node reads the subject's pose
+once from the rendered world file and publishes it on `/gazebo/subject_pose` for the scorer
+and the bag; nothing that steers the drone subscribes to it. In the rooms the drone spawns
+about 2.4 m from the subject, facing it, inside the range where the detector finds it. In the
+outdoor worlds the subject is 10 m away, beyond that range from the spawn point.
 
 ## Checking the topic exchange: `cine contract exchange`
 
@@ -243,9 +266,12 @@ sets them. When they are missing, for example in a local `docker compose` run, `
   planner's depth buffer takes that size; the planner is given the intrinsics scaled to
   match. The size is the depth publisher's `output_width` and `output_height` parameters.
   Setting only one keeps the aspect ratio; both zero keeps the input size.
-- The planner's map is 30 x 56 x 5 m centred on the start point, with a ceiling at 4.5 m,
-  sized to hold the world's obstacles and the waypoints (`gazebo_sim.launch.py`,
-  `PLANNER_MAP_SIZE_*`). A different world or waypoint list needs the map checked.
+- The planner's map is centred on the start point and sized per scenario, with its
+  ceiling, in `sim_scenarios.json` (`planner_map`); `test_mission_map_covers_waypoints.py`
+  and `test_room_worlds.py` check that it holds the world's obstacles and every waypoint.
+- Under `nav_source vins` the flight starter's excitation pattern climbs to 2.5 m, above the
+  rooms' take-off altitude; in a room it can reach the ceiling. Fly the rooms with
+  `nav_source sim`.
 
 ## Two-machine network check (one-off)
 

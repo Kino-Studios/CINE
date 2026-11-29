@@ -53,6 +53,7 @@ setup(
         ),
         *room_model_files(),
         (os.path.join(share_directory, 'config'), glob('config/*.yaml')),
+        (os.path.join(share_directory, 'config'), glob('config/*.json')),
         (os.path.join(share_directory, 'config', 'ardupilot'), glob('config/ardupilot/*.parm')),
     ],
     install_requires=['setuptools'],

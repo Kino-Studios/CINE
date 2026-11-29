@@ -1,7 +1,7 @@
 import os
 
 from ament_index_python.packages import get_package_share_directory
-from cine_bringup.mission_waypoints import load_mission_waypoints
+from cine_bringup.mission_waypoints import load_mission_waypoints, planner_waypoint_args
 from cine_config.constants import (
     CinematicConstraints,
     CinematographyParams,
@@ -487,19 +487,11 @@ def generate_launch_description():
     def planner_include(context):
         waypoints_path = context.perform_substitution(waypoints_file)
         waypoints = (
-            load_mission_waypoints(waypoints_path)
+            load_mission_waypoints(waypoints_path, max_waypoints=None)
             if waypoints_path
             else generate_cinematic_waypoints()
         )
-        waypoint_args = {
-            'flight_type': context.perform_substitution(flight_type),
-            'point_num': str(len(waypoints)),
-        }
-
-        for i, (x, y, z) in enumerate(waypoints):
-            waypoint_args[f'point{i}_x'] = str(x)
-            waypoint_args[f'point{i}_y'] = str(y)
-            waypoint_args[f'point{i}_z'] = str(z)
+        waypoint_args = planner_waypoint_args(waypoints, context.perform_substitution(flight_type))
 
         # scoped: the included file's arguments (odometry_topic, use_sim_time) must not
         # overwrite this file's own configurations for the nodes added after it.

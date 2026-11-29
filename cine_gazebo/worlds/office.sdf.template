@@ -1,0 +1,1276 @@
+<?xml version="1.0" ?>
+<!--
+  Office: the building shell of Fuel's OpenRobotics/Indoor lightmap (version 3) with its wall
+  benches and floor removed (cine_gazebo/models/office_building, CC BY 4.0), carpeted and
+  furnished with procedural desks, office chairs, cubicle partitions, filing cabinets,
+  copiers, a meeting table and a water cooler, plus Poly Haven desk lamps. The flyable room
+  is x -4.88 to 4.88, y -4.13 to 5.63, floor 0 to ceiling 3.05 m.
+  The subject, named subject, is a Poly Haven potted plant (potted_plant_01, detector class
+  potted plant) at (1.9, 2.0) behind the cubicle partitions. No other model in the office is
+  a potted plant.
+  gazebo_sim.launch.py fills {{wind}} from config/wind_profiles.yaml through
+  cine_gazebo.model_rendering; never load this file directly. Physics, systems and location
+  come from cine_field.sdf.template. model:// includes resolve to cine_gazebo/models.
+
+  World frame: x east, y north, z up, floor at z 0. The drone (cine_iris) spawns at the origin
+  facing north-east (yaw 46.5 degrees from east), toward the plant, the heading the approved
+  takeoff photo was detected from. The proxy_* models are invisible boxes over the walls and
+  over every object: the scorer (cine_eval.scene) reads only static box and cylinder models,
+  never an included mesh, and proxy_subject is also the box whose centre
+  cine_gazebo.fixed_subject publishes as the subject's true position.
+-->
+<sdf version="1.9">
+  <world name="office">
+    <physics name="1ms" type="ignore">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin
+      filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin filename="gz-sim-imu-system"
+      name="gz::sim::systems::Imu">
+    </plugin>
+    <plugin filename="gz-sim-navsat-system"
+      name="gz::sim::systems::NavSat">
+    </plugin>
+
+    {{wind}}
+
+    <scene>
+      <ambient>0.6 0.6 0.6</ambient>
+      <background>0.8 0.8 0.8</background>
+      <sky></sky>
+    </scene>
+
+    <spherical_coordinates>
+      <latitude_deg>-35.363262</latitude_deg>
+      <longitude_deg>149.165237</longitude_deg>
+      <elevation>584</elevation>
+      <heading_deg>0</heading_deg>
+      <surface_model>EARTH_WGS84</surface_model>
+    </spherical_coordinates>
+
+    <light type="directional" name="sun">
+      <!-- Hide the light's gizmo: sensor cameras render it, so the drone would see it. -->
+      <visualize>false</visualize>
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <light type="point" name="ceiling_light_0">
+      <visualize>false</visualize>
+      <pose>-2.500 0.000 2.700 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <attenuation>
+        <range>20</range>
+        <constant>0.8</constant>
+        <linear>0.2</linear>
+        <quadratic>0.01</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+
+    <light type="point" name="ceiling_light_1">
+      <visualize>false</visualize>
+      <pose>2.500 0.000 2.700 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <attenuation>
+        <range>20</range>
+        <constant>0.8</constant>
+        <linear>0.2</linear>
+        <quadratic>0.01</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+
+    <light type="point" name="ceiling_light_2">
+      <visualize>false</visualize>
+      <pose>-2.500 4.000 2.700 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <attenuation>
+        <range>20</range>
+        <constant>0.8</constant>
+        <linear>0.2</linear>
+        <quadratic>0.01</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+
+    <light type="point" name="ceiling_light_3">
+      <visualize>false</visualize>
+      <pose>2.500 4.000 2.700 0 0 0</pose>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+      <specular>0.1 0.1 0.1 1</specular>
+      <attenuation>
+        <range>20</range>
+        <constant>0.8</constant>
+        <linear>0.2</linear>
+        <quadratic>0.01</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+
+    <!-- Collision-only floor under the building's own, so nothing falls through a mesh seam. -->
+    <model name="floor">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://office_building</uri>
+      <name>office_room</name>
+      <static>true</static>
+      <pose degrees="true">-0.670 2.500 0.668 0 0 0</pose>
+    </include>
+
+
+
+
+
+
+
+
+    <include><uri>model://carpet</uri><name>carpet</name><static>true</static></include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_a_side0</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 -0.900 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_a_side1</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 -2.700 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_a_side2</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 -4.500 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>west_a_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">-4.405 -1.800 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>west_a_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">-3.785 -1.850 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>west_a_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">-4.355 -1.200 0.760 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>west_a_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">-4.405 -3.600 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>west_a_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">-3.785 -3.650 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_b_side0</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 4.700 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_b_side1</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 2.900 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>west_b_side2</name>
+      <static>true</static>
+      <pose degrees="true">-3.910 1.100 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>west_b_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">-4.405 3.800 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>west_b_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">-3.785 3.750 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>west_b_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">-4.355 4.400 0.760 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>west_b_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">-4.405 2.000 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>west_b_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">-3.785 1.950 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_a_side0</name>
+      <static>true</static>
+      <pose degrees="true">-2.500 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_a_side1</name>
+      <static>true</static>
+      <pose degrees="true">-0.700 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_a_side2</name>
+      <static>true</static>
+      <pose degrees="true">1.100 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>south_a_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">-1.600 -3.615 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>south_a_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">-1.550 -2.995 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>south_a_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">-2.200 -3.565 0.760 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>south_a_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">0.200 -3.615 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>south_a_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">0.250 -2.995 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_b_side0</name>
+      <static>true</static>
+      <pose degrees="true">1.200 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_b_side1</name>
+      <static>true</static>
+      <pose degrees="true">3.000 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>south_b_side2</name>
+      <static>true</static>
+      <pose degrees="true">4.800 -3.120 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>south_b_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">2.100 -3.615 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>south_b_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">2.150 -2.995 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>south_b_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">1.500 -3.565 0.760 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>south_b_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">3.900 -3.615 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>south_b_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">3.950 -2.995 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>east_a_side0</name>
+      <static>true</static>
+      <pose degrees="true">3.910 -2.100 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>east_a_side1</name>
+      <static>true</static>
+      <pose degrees="true">3.910 -0.300 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>east_a_side2</name>
+      <static>true</static>
+      <pose degrees="true">3.910 1.500 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>east_a_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">4.405 -1.200 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>east_a_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">3.785 -1.150 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>east_a_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">4.355 -1.800 0.760 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>east_a_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">4.405 0.600 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>east_a_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">3.785 0.650 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>north_a_side0</name>
+      <static>true</static>
+      <pose degrees="true">4.400 4.650 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>north_a_side1</name>
+      <static>true</static>
+      <pose degrees="true">2.600 4.650 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>north_a_side2</name>
+      <static>true</static>
+      <pose degrees="true">0.800 4.650 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>north_a_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">3.500 5.145 0.000 0 0 360</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>north_a_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">3.450 4.525 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>north_a_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">4.100 5.095 0.760 0 0 360</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>north_a_c1_desk</name>
+      <static>true</static>
+      <pose degrees="true">1.700 5.145 0.000 0 0 360</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>north_a_c1_chair</name>
+      <static>true</static>
+      <pose degrees="true">1.650 4.525 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>mid_a_back0</name>
+      <static>true</static>
+      <pose degrees="true">2.100 0.200 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>mid_a_side0</name>
+      <static>true</static>
+      <pose degrees="true">3.000 -0.730 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_180</uri>
+      <name>mid_a_side1</name>
+      <static>true</static>
+      <pose degrees="true">1.200 -0.730 0.000 0 0 270</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>mid_a_c0_desk</name>
+      <static>true</static>
+      <pose degrees="true">2.100 -0.235 0.000 0 0 360</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>mid_a_c0_chair</name>
+      <static>true</static>
+      <pose degrees="true">2.050 -0.855 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_lamp_arm_01_grey</uri>
+      <name>mid_a_c0_lamp</name>
+      <static>true</static>
+      <pose degrees="true">2.700 -0.285 0.760 0 0 360</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>bench_a_d0_desk</name>
+      <static>true</static>
+      <pose degrees="true">-2.200 -1.000 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>bench_a_d0_chair</name>
+      <static>true</static>
+      <pose degrees="true">-2.150 -1.620 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>bench_a_d1_desk</name>
+      <static>true</static>
+      <pose degrees="true">-2.200 -0.200 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>bench_a_d1_chair</name>
+      <static>true</static>
+      <pose degrees="true">-2.150 0.420 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_std</uri>
+      <name>bench_b_d0_desk</name>
+      <static>true</static>
+      <pose degrees="true">-2.200 2.500 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>bench_b_d0_chair</name>
+      <static>true</static>
+      <pose degrees="true">-2.150 1.880 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://desk_dual</uri>
+      <name>bench_b_d1_desk</name>
+      <static>true</static>
+      <pose degrees="true">-2.200 3.300 0.000 0 0 180</pose>
+    </include>
+
+    <include>
+      <uri>model://office_chair</uri>
+      <name>bench_b_d1_chair</name>
+      <static>true</static>
+      <pose degrees="true">-2.150 3.920 0.000 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>model://partition_120</uri>
+      <name>alcove_back</name>
+      <static>true</static>
+      <pose degrees="true">1.250 3.000 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://filing_cabinet</uri>
+      <name>alcove_file_0</name>
+      <static>true</static>
+      <pose degrees="true">1.590 2.600 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://filing_cabinet</uri>
+      <name>alcove_file_1</name>
+      <static>true</static>
+      <pose degrees="true">1.590 3.100 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://copier</uri>
+      <name>alcove_copier</name>
+      <static>true</static>
+      <pose degrees="true">1.590 3.650 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://copier</uri>
+      <name>copier_east</name>
+      <static>true</static>
+      <pose degrees="true">4.550 3.450 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://copier</uri>
+      <name>copier</name>
+      <static>true</static>
+      <pose degrees="true">-4.500 0.250 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://water_cooler</uri>
+      <name>water_cooler</name>
+      <static>true</static>
+      <pose degrees="true">-4.600 -0.550 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://meeting_table</uri>
+      <name>meeting_table</name>
+      <static>true</static>
+      <pose degrees="true">-3.600 0.100 0.000 0 0 90</pose>
+    </include>
+
+    <include>
+      <uri>model://filing_cabinet</uri>
+      <name>file_west_0</name>
+      <static>true</static>
+      <pose degrees="true">4.600 2.300 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://filing_cabinet</uri>
+      <name>file_west_1</name>
+      <static>true</static>
+      <pose degrees="true">4.600 2.850 0.000 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://potted_plant_01</uri>
+      <name>subject</name>
+      <static>true</static>
+      <pose degrees="true">1.900 2.000 0.000 0 0 0</pose>
+    </include>
+
+    <!-- Scorer proxies for every placed object; proxy_subject is the potted plant. -->
+    <model name="proxy_west_a_side0">
+      <static>true</static>
+      <pose>-3.910 -0.900 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_side1">
+      <static>true</static>
+      <pose>-3.910 -2.700 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_side2">
+      <static>true</static>
+      <pose>-3.910 -4.500 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c0_desk">
+      <static>true</static>
+      <pose>-4.405 -1.800 0.380 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c0_desk_monitor_a">
+      <static>true</static>
+      <pose>-4.605 -2.100 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c0_desk_monitor_b">
+      <static>true</static>
+      <pose>-4.605 -1.500 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c0_chair">
+      <static>true</static>
+      <pose>-3.785 -1.850 0.500 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c0_lamp">
+      <static>true</static>
+      <pose>-4.345 -1.218 1.118 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c1_desk">
+      <static>true</static>
+      <pose>-4.405 -3.600 0.380 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c1_desk_monitor">
+      <static>true</static>
+      <pose>-4.605 -3.600 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_a_c1_chair">
+      <static>true</static>
+      <pose>-3.785 -3.650 0.500 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_side0">
+      <static>true</static>
+      <pose>-3.910 4.700 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_side1">
+      <static>true</static>
+      <pose>-3.910 2.900 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_side2">
+      <static>true</static>
+      <pose>-3.910 1.100 0.750 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c0_desk">
+      <static>true</static>
+      <pose>-4.405 3.800 0.380 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c0_desk_monitor">
+      <static>true</static>
+      <pose>-4.605 3.800 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c0_chair">
+      <static>true</static>
+      <pose>-3.785 3.750 0.500 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c0_lamp">
+      <static>true</static>
+      <pose>-4.345 4.382 1.118 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c1_desk">
+      <static>true</static>
+      <pose>-4.405 2.000 0.380 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c1_desk_monitor_a">
+      <static>true</static>
+      <pose>-4.605 1.700 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c1_desk_monitor_b">
+      <static>true</static>
+      <pose>-4.605 2.300 1.030 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_west_b_c1_chair">
+      <static>true</static>
+      <pose>-3.785 1.950 0.500 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_side0">
+      <static>true</static>
+      <pose>-2.500 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_side1">
+      <static>true</static>
+      <pose>-0.700 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_side2">
+      <static>true</static>
+      <pose>1.100 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c0_desk">
+      <static>true</static>
+      <pose>-1.600 -3.615 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c0_desk_monitor">
+      <static>true</static>
+      <pose>-1.600 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c0_chair">
+      <static>true</static>
+      <pose>-1.550 -2.995 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c0_lamp">
+      <static>true</static>
+      <pose>-2.182 -3.555 1.118 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c1_desk">
+      <static>true</static>
+      <pose>0.200 -3.615 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c1_desk_monitor_a">
+      <static>true</static>
+      <pose>0.500 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c1_desk_monitor_b">
+      <static>true</static>
+      <pose>-0.100 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_a_c1_chair">
+      <static>true</static>
+      <pose>0.250 -2.995 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_side0">
+      <static>true</static>
+      <pose>1.200 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_side1">
+      <static>true</static>
+      <pose>3.000 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_side2">
+      <static>true</static>
+      <pose>4.800 -3.120 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c0_desk">
+      <static>true</static>
+      <pose>2.100 -3.615 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c0_desk_monitor_a">
+      <static>true</static>
+      <pose>2.400 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c0_desk_monitor_b">
+      <static>true</static>
+      <pose>1.800 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c0_chair">
+      <static>true</static>
+      <pose>2.150 -2.995 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c0_lamp">
+      <static>true</static>
+      <pose>1.518 -3.555 1.118 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c1_desk">
+      <static>true</static>
+      <pose>3.900 -3.615 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c1_desk_monitor">
+      <static>true</static>
+      <pose>3.900 -3.815 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_south_b_c1_chair">
+      <static>true</static>
+      <pose>3.950 -2.995 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_side0">
+      <static>true</static>
+      <pose>3.910 -2.100 0.750 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_side1">
+      <static>true</static>
+      <pose>3.910 -0.300 0.750 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_side2">
+      <static>true</static>
+      <pose>3.910 1.500 0.750 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c0_desk">
+      <static>true</static>
+      <pose>4.405 -1.200 0.380 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c0_desk_monitor">
+      <static>true</static>
+      <pose>4.605 -1.200 1.030 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c0_chair">
+      <static>true</static>
+      <pose>3.785 -1.150 0.500 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c0_lamp">
+      <static>true</static>
+      <pose>4.345 -1.782 1.118 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c1_desk">
+      <static>true</static>
+      <pose>4.405 0.600 0.380 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c1_desk_monitor_a">
+      <static>true</static>
+      <pose>4.605 0.900 1.030 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c1_desk_monitor_b">
+      <static>true</static>
+      <pose>4.605 0.300 1.030 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_east_a_c1_chair">
+      <static>true</static>
+      <pose>3.785 0.650 0.500 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_side0">
+      <static>true</static>
+      <pose>4.400 4.650 0.750 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_side1">
+      <static>true</static>
+      <pose>2.600 4.650 0.750 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_side2">
+      <static>true</static>
+      <pose>0.800 4.650 0.750 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c0_desk">
+      <static>true</static>
+      <pose>3.500 5.145 0.380 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c0_desk_monitor_a">
+      <static>true</static>
+      <pose>3.200 5.345 1.030 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c0_desk_monitor_b">
+      <static>true</static>
+      <pose>3.800 5.345 1.030 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c0_chair">
+      <static>true</static>
+      <pose>3.450 4.525 0.500 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c0_lamp">
+      <static>true</static>
+      <pose>4.082 5.085 1.118 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c1_desk">
+      <static>true</static>
+      <pose>1.700 5.145 0.380 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c1_desk_monitor">
+      <static>true</static>
+      <pose>1.700 5.345 1.030 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_north_a_c1_chair">
+      <static>true</static>
+      <pose>1.650 4.525 0.500 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_back0">
+      <static>true</static>
+      <pose>2.100 0.200 0.750 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_side0">
+      <static>true</static>
+      <pose>3.000 -0.730 0.750 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_side1">
+      <static>true</static>
+      <pose>1.200 -0.730 0.750 0 0 4.7124</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.800 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_c0_desk">
+      <static>true</static>
+      <pose>2.100 -0.235 0.380 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_c0_desk_monitor_a">
+      <static>true</static>
+      <pose>1.800 -0.035 1.030 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_c0_desk_monitor_b">
+      <static>true</static>
+      <pose>2.400 -0.035 1.030 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_c0_chair">
+      <static>true</static>
+      <pose>2.050 -0.855 0.500 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_mid_a_c0_lamp">
+      <static>true</static>
+      <pose>2.682 -0.295 1.118 0 0 6.2832</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.202 0.614 0.893</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d0_desk">
+      <static>true</static>
+      <pose>-2.200 -1.000 0.380 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d0_desk_monitor_a">
+      <static>true</static>
+      <pose>-2.500 -0.800 1.030 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d0_desk_monitor_b">
+      <static>true</static>
+      <pose>-1.900 -0.800 1.030 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d0_chair">
+      <static>true</static>
+      <pose>-2.150 -1.620 0.500 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d1_desk">
+      <static>true</static>
+      <pose>-2.200 -0.200 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d1_desk_monitor">
+      <static>true</static>
+      <pose>-2.200 -0.400 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_a_d1_chair">
+      <static>true</static>
+      <pose>-2.150 0.420 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d0_desk">
+      <static>true</static>
+      <pose>-2.200 2.500 0.380 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d0_desk_monitor">
+      <static>true</static>
+      <pose>-2.200 2.700 1.030 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d0_chair">
+      <static>true</static>
+      <pose>-2.150 1.880 0.500 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d1_desk">
+      <static>true</static>
+      <pose>-2.200 3.300 0.380 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.600 0.750 0.760</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d1_desk_monitor_a">
+      <static>true</static>
+      <pose>-1.900 3.100 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d1_desk_monitor_b">
+      <static>true</static>
+      <pose>-2.500 3.100 1.030 0 0 3.1416</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.600 0.100 0.400</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_bench_b_d1_chair">
+      <static>true</static>
+      <pose>-2.150 3.920 0.500 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.620 1.000</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_alcove_back">
+      <static>true</static>
+      <pose>1.250 3.000 0.750 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.200 0.060 1.500</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_alcove_file_0">
+      <static>true</static>
+      <pose>1.590 2.600 0.520 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.460 0.620 1.040</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_alcove_file_1">
+      <static>true</static>
+      <pose>1.590 3.100 0.520 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.460 0.620 1.040</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_alcove_copier">
+      <static>true</static>
+      <pose>1.590 3.650 0.550 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.580 1.100</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_copier_east">
+      <static>true</static>
+      <pose>4.550 3.450 0.550 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.580 1.100</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_copier">
+      <static>true</static>
+      <pose>-4.500 0.250 0.550 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.620 0.580 1.100</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_water_cooler">
+      <static>true</static>
+      <pose>-4.600 -0.550 0.550 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.340 0.340 1.100</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_meeting_table">
+      <static>true</static>
+      <pose>-3.600 0.100 0.370 0 0 1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>1.200 0.700 0.740</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_file_west_0">
+      <static>true</static>
+      <pose>4.600 2.300 0.520 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.460 0.620 1.040</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_file_west_1">
+      <static>true</static>
+      <pose>4.600 2.850 0.520 0 0 -1.5708</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.460 0.620 1.040</size></box></geometry></collision></link>
+    </model>
+    <model name="proxy_subject">
+      <static>true</static>
+      <pose>1.855 2.047 0.661 0 0 0.0000</pose>
+      <link name="link"><collision name="collision"><geometry><box><size>0.587 0.634 1.350</size></box></geometry></collision></link>
+    </model>
+
+    <!-- Scorer proxies: the walls, ceiling, benches and cabinets, then the furniture. -->
+    <model name="proxy_wall_west">
+      <static>true</static>
+      <pose>-4.977 0.750 1.524 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.200 10.154 3.048</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_wall_east">
+      <static>true</static>
+      <pose>4.977 0.750 1.524 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.200 10.154 3.048</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_wall_south">
+      <static>true</static>
+      <pose>0.000 -4.227 1.524 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>9.754 0.200 3.048</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_wall_north">
+      <static>true</static>
+      <pose>0.000 5.727 1.524 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>9.754 0.200 3.048</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_ceiling">
+      <static>true</static>
+      <pose>0.000 0.750 3.148 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>9.754 9.754 0.200</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_tall_cabinet">
+      <static>true</static>
+      <pose>-2.410 5.413 0.985 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.000 0.427 1.970</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="proxy_short_cabinet">
+      <static>true</static>
+      <pose>-1.430 5.483 0.395 0 0 0.0000</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.000 0.287 0.790</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://cine_iris</uri>
+      <name>cine_iris</name>
+      <pose degrees="true">0 0 0.195 0 0 46.5</pose>
+    </include>
+  </world>
+</sdf>

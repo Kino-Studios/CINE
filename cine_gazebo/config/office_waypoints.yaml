@@ -1,0 +1,10 @@
+# Mission for the office scenario (worlds/office.sdf.template), as [x, y, z] metres in the
+# world frame (x east, y north, z up) with the drone spawning at the origin. The subject is a
+# potted plant at (1.9, 2.0) behind the cubicle partitions; the route is one straight leg
+# north at x = -0.3, west of the plant, and the generator bends it into a filming arc toward
+# the plant.
+- [-0.3, 0.3, 1.5]
+- [-0.3, 1.0, 1.5]
+- [-0.3, 2.0, 1.5]
+- [-0.3, 3.0, 1.5]
+- [-0.3, 4.0, 1.5]

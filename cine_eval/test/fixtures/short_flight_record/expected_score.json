@@ -1,6 +1,6 @@
 {
   "clearance": {
-    "reason": "nearest ground at 0.40 m; world cine_gazebo/worlds/cine_field.sdf.template; skipped runway (include), cine_iris (include)",
+    "reason": "nearest ground at 0.40 m; world cine_gazebo/worlds/cine_field.sdf.template; skipped runway (include), subject (include), cine_iris (include)",
     "status": "ok",
     "summary": {
       "collision_free": 1.0,
@@ -8,7 +8,7 @@
       "min_clearance_m": 0.40338288986314397,
       "min_ground_clearance_m": 0.40338288986314397,
       "min_static_clearance_m": 8.526701042481077,
-      "min_subject_clearance_m": 10.454190630948275,
+      "min_subject_clearance_m": 10.53034959698452,
       "subject_covered_share": 0.9933554817275747
     }
   },

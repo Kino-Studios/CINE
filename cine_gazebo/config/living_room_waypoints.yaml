@@ -1,0 +1,11 @@
+# Mission for the living_room scenario (worlds/living_room.sdf.template), as [x, y, z] metres
+# in the world frame (x east, y north, z up) with the drone spawning at the origin. The
+# subject is a mid-century lounge chair at (-2.15, 2.75). The route is one straight leg north
+# at x = 0.4 on the open east side of the sofa (x -1.4 to -0.6), under the planner's 1.6 m
+# virtual ceiling; the generator bends waypoints 1 to 3 into an arc around the chair, kept
+# above the sofa.
+- [0.4, 1.2, 1.3]
+- [0.4, 3.2, 1.3]
+- [0.4, 3.55, 1.3]
+- [0.4, 3.9, 1.3]
+- [0.4, 4.0, 1.3]

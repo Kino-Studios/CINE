@@ -1,0 +1,122 @@
+{
+  "living_room": {
+    "label": "furnished living room (Fuel Lake House): mid-century lounge chair subject beside the sofa and dining table",
+    "world": "living_room",
+    "wind": "calm",
+    "waypoints": "living_room_waypoints.yaml",
+    "planner_map": {
+      "size_x": 8.0,
+      "size_y": 10.0,
+      "size_z": 2.5,
+      "virtual_ceiling": 1.6
+    },
+    "flight_bounds_min": [-2.5, -0.2, 0.0],
+    "flight_bounds_max": [0.6, 4.2, 1.5],
+    "takeoff_altitude_m": 1.2,
+    "subject": { "class_id": 2, "radius_m": 0.5, "height_m": 1.17 },
+    "room": {
+      "minimum": [-3.18, -0.86, 0.0],
+      "maximum": [3.59, 4.83, 2.119]
+    }
+  },
+  "office": {
+    "label": "office (Fuel Indoor lightmap shell): potted plant subject behind cubicle partitions, desks, chairs and cabinets",
+    "world": "office",
+    "wind": "calm",
+    "waypoints": "office_waypoints.yaml",
+    "planner_map": {
+      "size_x": 10.0,
+      "size_y": 12.0,
+      "size_z": 3.5,
+      "virtual_ceiling": 2.4
+    },
+    "flight_bounds_min": [-3.4, -1.2, 0.0],
+    "flight_bounds_max": [3.4, 4.5, 2.2],
+    "takeoff_altitude_m": 1.2,
+    "subject": { "class_id": 10, "radius_m": 0.29, "height_m": 1.35 },
+    "room": {
+      "minimum": [-4.877, -4.127, 0.0],
+      "maximum": [4.877, 5.627, 3.048]
+    }
+  },
+  "hall": {
+    "label": "warehouse hall (Fuel Depot): sofa subject 7.5 m out, scattered crates, pallets and barrels",
+    "world": "hall",
+    "wind": "calm",
+    "waypoints": "hall_waypoints.yaml",
+    "planner_map": {
+      "size_x": 52.0,
+      "size_y": 18.0,
+      "size_z": 6.0,
+      "virtual_ceiling": 3.5
+    },
+    "flight_bounds_min": [-3.4, -5.2, 0.0],
+    "flight_bounds_max": [10.0, 7.9, 3.0],
+    "takeoff_altitude_m": 1.2,
+    "subject": { "class_id": 1, "radius_m": 0.46, "height_m": 1.12 },
+    "room": {
+      "minimum": [-4.04, -6.135, 0.0],
+      "maximum": [25.96, 8.865, 5.92]
+    }
+  },
+  "cine_field_mission": {
+    "label": "test field with sparse obstacles (the original scenario)",
+    "world": "cine_field",
+    "wind": "calm",
+    "waypoints": "mission_waypoints.yaml",
+    "planner_map": {
+      "size_x": 30.0,
+      "size_y": 56.0,
+      "size_z": 5.0,
+      "virtual_ceiling": 4.5
+    },
+    "flight_bounds_min": [-10.0, -10.0, 0.0],
+    "flight_bounds_max": [10.0, 20.0, 3.5],
+    "takeoff_altitude_m": 2.5
+  },
+  "open_field": {
+    "label": "open field, no obstacles",
+    "world": "open_field",
+    "wind": "calm",
+    "waypoints": "mission_waypoints.yaml",
+    "planner_map": {
+      "size_x": 30.0,
+      "size_y": 56.0,
+      "size_z": 5.0,
+      "virtual_ceiling": 4.5
+    },
+    "flight_bounds_min": [-10.0, -10.0, 0.0],
+    "flight_bounds_max": [10.0, 20.0, 3.5],
+    "takeoff_altitude_m": 2.5
+  },
+  "obstacles_near_subject": {
+    "label": "test field plus three pillars 3.5 m from the chair",
+    "world": "cine_field_obstacles",
+    "wind": "calm",
+    "waypoints": "mission_waypoints.yaml",
+    "planner_map": {
+      "size_x": 30.0,
+      "size_y": 56.0,
+      "size_z": 5.0,
+      "virtual_ceiling": 4.5
+    },
+    "flight_bounds_min": [-10.0, -10.0, 0.0],
+    "flight_bounds_max": [10.0, 20.0, 3.5],
+    "takeoff_altitude_m": 2.5
+  },
+  "windy": {
+    "label": "test field in gusty wind (4 m/s east, gusts 1.5 m/s)",
+    "world": "cine_field",
+    "wind": "gusty",
+    "waypoints": "mission_waypoints.yaml",
+    "planner_map": {
+      "size_x": 30.0,
+      "size_y": 56.0,
+      "size_z": 5.0,
+      "virtual_ceiling": 4.5
+    },
+    "flight_bounds_min": [-10.0, -10.0, 0.0],
+    "flight_bounds_max": [10.0, 20.0, 3.5],
+    "takeoff_altitude_m": 2.5
+  }
+}

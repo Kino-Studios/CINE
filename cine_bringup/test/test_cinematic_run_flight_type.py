@@ -24,11 +24,14 @@ def _flight_type_argument_default():
 
 
 def _planner_flight_type_value():
-    for dictionary in ast.walk(_tree()):
-        if isinstance(dictionary, ast.Dict):
-            for key, value in zip(dictionary.keys, dictionary.values):
-                if getattr(key, 'value', None) == 'flight_type':
-                    return ast.unparse(value)
+    # planner_waypoint_args puts its flight_type argument into the planner's launch arguments.
+    for call in ast.walk(_tree()):
+        if (
+            isinstance(call, ast.Call)
+            and getattr(call.func, 'id', None) == 'planner_waypoint_args'
+            and len(call.args) == 2
+        ):
+            return ast.unparse(call.args[1])
 
     return None
 

@@ -27,3 +27,6 @@ cine_gazebo/models/cine_source_one/meshes/restricted_*
 
 # Working notes (specs, plans, research); only docs linked from README.md are tracked
 docs/superpowers/
+
+# Gazebo room screenshots for reviewing the sim worlds by eye
+sim_photos/

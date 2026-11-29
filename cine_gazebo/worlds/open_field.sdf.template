@@ -1,0 +1,93 @@
+<?xml version="1.0" ?>
+<!--
+  Template for the open-field scenario: the CINE test field (cine_field.sdf.template) with
+  its five obstacles removed, so nothing but the ground stands near the route. Physics, systems, scene, location, sun, ground and the
+  drone's spawn pose come from ardupilot_gazebo's worlds/iris_runway.sdf (commit
+  f116b03552d05c8d0b0bed5ed67033a1183121d1); its colour-axes debugging model is left out so
+  the camera does not see it. gazebo_sim.launch.py fills {{wind}} from
+  config/wind_profiles.yaml through cine_gazebo.model_rendering; never load this file
+  directly.
+
+  World frame: x east, y north, z up. The drone spawns at the origin facing north, so the
+  chair (the subject) and most obstacles start in its camera's view.
+-->
+<sdf version="1.9">
+  <world name="open_field">
+    <physics name="1ms" type="ignore">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin
+      filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin filename="gz-sim-imu-system"
+      name="gz::sim::systems::Imu">
+    </plugin>
+    <plugin filename="gz-sim-navsat-system"
+      name="gz::sim::systems::NavSat">
+    </plugin>
+
+    {{wind}}
+
+    <scene>
+      <ambient>1.0 1.0 1.0</ambient>
+      <background>0.8 0.8 0.8</background>
+      <sky></sky>
+    </scene>
+
+    <spherical_coordinates>
+      <latitude_deg>-35.363262</latitude_deg>
+      <longitude_deg>149.165237</longitude_deg>
+      <elevation>584</elevation>
+      <heading_deg>0</heading_deg>
+      <surface_model>EARTH_WGS84</surface_model>
+    </spherical_coordinates>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.8 0.8 0.8 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <include>
+      <uri>model://runway</uri>
+      <pose degrees="true">-29 545 0 0 0 363</pose>
+    </include>
+
+    <!-- The subject: a wooden chair 10 m north of the spawn point, facing it (south). It is
+         static, so subject_pose_publisher reads its pose once from this file. -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/WoodenChair/1</uri>
+      <name>subject</name>
+      <static>true</static>
+      <pose degrees="true">0 10 0 0 0 -90</pose>
+    </include>
+
+    <include>
+      <uri>model://cine_iris</uri>
+      <name>cine_iris</name>
+      <pose degrees="true">0 0 0.195 0 0 90</pose>
+    </include>
+
+  </world>
+</sdf>

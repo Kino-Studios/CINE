@@ -1,7 +1,9 @@
-"""Publishes the walking subject's pose on /gazebo/subject_pose, replayed from its script.
+"""Publishes the subject's pose on /gazebo/subject_pose: the fixed pose of the world's chair.
 
-Gazebo never publishes a scripted actor's pose, so this node reads the actor's script
-from the rendered world and evaluates it at the current sim time (run with use_sim_time).
+The subject is a static model, so its pose is read once from the rendered world file
+(cine_gazebo.fixed_subject) and republished on a timer for the scorer and the recording.
+Nothing that steers the drone subscribes to it. Under use_sim_time the timer fires only
+once /clock is running, so every message carries a sim-time stamp.
 """
 
 from pathlib import Path
@@ -10,7 +12,7 @@ import rclpy
 from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 
-from cine_gazebo.subject_trajectory import parse_actor_script, subject_pose_at
+from cine_gazebo.fixed_subject import subject_pose
 
 SUBJECT_POSE_TOPIC = '/gazebo/subject_pose'
 
@@ -20,20 +22,19 @@ class SubjectPosePublisher(Node):
         super().__init__('subject_pose_publisher')
         world_file = self.declare_parameter('world_file', '').value
         publish_rate_hz = self.declare_parameter('publish_rate_hz', 30.0).value
-        self._script = parse_actor_script(Path(world_file).read_text())
+        self._pose = subject_pose(Path(world_file).read_text())
         self._publisher = self.create_publisher(PoseStamped, SUBJECT_POSE_TOPIC, 10)
-        # Under sim time the timer only fires once /clock is running.
         self.create_timer(1.0 / publish_rate_hz, self._publish)
 
     def _publish(self):
-        now = self.get_clock().now()
-        pose = subject_pose_at(self._script, now.nanoseconds / 1e9)
         message = PoseStamped()
-        message.header.stamp = now.to_msg()
-        message.header.frame_id = self._script.world_name
-        message.pose.position.x, message.pose.position.y, message.pose.position.z = pose.position
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.frame_id = self._pose.world_name
+        message.pose.position.x, message.pose.position.y, message.pose.position.z = (
+            self._pose.position
+        )
         orientation = message.pose.orientation
-        orientation.x, orientation.y, orientation.z, orientation.w = pose.orientation_xyzw
+        orientation.x, orientation.y, orientation.z, orientation.w = self._pose.orientation_xyzw
         self._publisher.publish(message)
 
 
