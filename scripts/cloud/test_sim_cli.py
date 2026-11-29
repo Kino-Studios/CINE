@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from sim_cli import (
+    DEFAULT_SCENARIOS,
     git_output,
     local_path_for,
     parse_arguments,
@@ -13,9 +14,25 @@ from sim_cli import (
     plan_with_git_state,
     repository_root,
 )
+from sim_plan import Scenario
 
 WIND_NAMES = ['calm', 'gusty']
 NOW = datetime(2026, 11, 20, 12, 0, 0)
+SCENARIOS = {
+    **DEFAULT_SCENARIOS,
+    'open_field': Scenario(
+        name='open_field',
+        label='open field',
+        world='open_field',
+        wind='calm',
+    ),
+    'windy': Scenario(
+        name='windy',
+        label='gusty field',
+        world='cine_field',
+        wind='gusty',
+    ),
+}
 
 
 def test_defaults_describe_a_ten_minute_mission_on_eight_cores():
@@ -34,9 +51,9 @@ def test_defaults_spend_nothing():
 
 
 def test_defaults_fly_the_simulator_pose_in_calm_air_without_a_gpu():
-    arguments = parse_arguments([])
+    plan, _ = plan_from_arguments(parse_arguments([]), WIND_NAMES, NOW, 'ab12')
 
-    assert (arguments.nav_source, arguments.wind, arguments.gpu) == ('sim', 'calm', None)
+    assert (plan.nav_source, plan.wind, plan.gpu) == ('sim', 'calm', None)
 
 
 def test_fetch_and_a_launch_flag_together_are_refused():
@@ -153,3 +170,80 @@ def test_a_plan_made_where_git_fails_has_no_commit_and_no_dirty_flag(monkeypatch
     stamped = plan_with_git_state(plan, tmp_path)
 
     assert (stamped.git_commit, stamped.git_dirty) == (None, None)
+
+
+def test_a_named_scenario_sets_the_world_and_wind():
+    arguments = parse_arguments(['--scenario', 'open_field'])
+
+    plan, problems = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert (plan.scenario, plan.world, plan.wind, problems) == (
+        'open_field',
+        'open_field',
+        'calm',
+        [],
+    )
+
+
+def test_a_scenario_brings_its_own_wind():
+    arguments = parse_arguments(['--scenario', 'windy'])
+
+    plan, _ = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert plan.wind == 'gusty'
+
+
+def test_an_explicit_wind_overrides_the_scenario_wind():
+    arguments = parse_arguments(['--scenario', 'windy', '--wind', 'calm'])
+
+    plan, _ = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert plan.wind == 'calm'
+
+
+def test_an_unknown_scenario_is_reported():
+    arguments = parse_arguments(['--scenario', 'moon'])
+
+    _, problems = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert problems == [
+        "scenario 'moon' is not in sim_scenarios.json (living_room, open_field, windy)",
+    ]
+
+
+def test_the_baseline_flag_sets_the_method_and_names_it_in_the_run_id():
+    arguments = parse_arguments(['--method', 'baseline'])
+
+    plan, _ = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert (plan.method, plan.run_id) == (
+        'baseline',
+        '2026-11-20_12-00-00_mission_sim_calm_living_room_baseline_ab12',
+    )
+
+
+def test_the_method_flag_accepts_only_cine_or_baseline():
+    with pytest.raises(SystemExit):
+        parse_arguments(['--method', 'magic'])
+
+
+def test_the_seed_flag_reaches_the_plan():
+    arguments = parse_arguments(['--seed', '3'])
+
+    plan, _ = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12', SCENARIOS)
+
+    assert plan.seed == 3
+
+
+def test_a_plan_without_scenario_flags_flies_the_living_room_with_cine():
+    arguments = parse_arguments([])
+
+    plan, _ = plan_from_arguments(arguments, WIND_NAMES, NOW, 'ab12')
+
+    assert (plan.scenario, plan.method, plan.world, plan.wind, plan.run_id) == (
+        'living_room',
+        'cine',
+        'living_room',
+        'calm',
+        '2026-11-20_12-00-00_mission_sim_calm_ab12',
+    )

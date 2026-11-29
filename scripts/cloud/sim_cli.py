@@ -10,9 +10,14 @@ from datetime import datetime
 from pathlib import Path, PurePath, PurePosixPath
 
 from sim_plan import (
+    DEFAULT_METHOD,
+    DEFAULT_SCENARIO,
+    DEFAULT_WORLD,
     GPU_USD_PER_SECOND,
+    METHODS,
     MODES,
     NAV_SOURCES,
+    Scenario,
     SimRunPlan,
     git_state_from_output,
     make_run_id,
@@ -21,6 +26,15 @@ from sim_plan import (
 
 # A checkout on a cloud-synced folder can stall git while files are fetched.
 GIT_TIMEOUT_SECONDS = 30
+# What a run flies when no catalog is loaded: the default scenario, as the catalog lists it.
+DEFAULT_SCENARIOS = {
+    DEFAULT_SCENARIO: Scenario(
+        name=DEFAULT_SCENARIO,
+        label='furnished living room (Fuel Lake House), one wooden chair',
+        world=DEFAULT_WORLD,
+        wind='calm',
+    ),
+}
 
 DESCRIPTION = """Fly the CINE Gazebo simulator on Modal's CPUs and download what it produced.
 
@@ -63,8 +77,34 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument('--nav-source', default='sim', choices=NAV_SOURCES)
     parser.add_argument(
         '--wind',
-        default='calm',
-        help='a profile in cine_gazebo/config/wind_profiles.yaml',
+        default=None,
+        help=(
+            'a profile in cine_gazebo/config/wind_profiles.yaml; '
+            "default: the scenario's wind (calm for the default scenario)"
+        ),
+    )
+    parser.add_argument(
+        '--scenario',
+        default=DEFAULT_SCENARIO,
+        help=(
+            'a scenario in cine_gazebo/config/sim_scenarios.json, which picks the world and '
+            f'the wind (default {DEFAULT_SCENARIO})'
+        ),
+    )
+    parser.add_argument(
+        '--method',
+        default=DEFAULT_METHOD,
+        choices=METHODS,
+        help=(
+            'cine flies the full stack; baseline flies plain ego-planner on the static route '
+            f'(default {DEFAULT_METHOD})'
+        ),
+    )
+    parser.add_argument(
+        '--seed',
+        type=int,
+        default=None,
+        help='integer written to run.json to pair runs; nothing consumes it yet',
     )
     parser.add_argument(
         '--confirm-spend',
@@ -90,7 +130,19 @@ def plan_from_arguments(
     wind_names: list[str],
     now: datetime,
     token: str,
+    scenarios: dict[str, Scenario] = DEFAULT_SCENARIOS,
 ) -> tuple[SimRunPlan, list[str]]:
+    scenario = scenarios.get(arguments.scenario)
+    problems = []
+
+    if scenario is None:
+        problems.append(
+            f"scenario '{arguments.scenario}' is not in sim_scenarios.json "
+            f'({", ".join(sorted(scenarios))})',
+        )
+        scenario = DEFAULT_SCENARIOS[DEFAULT_SCENARIO]
+
+    wind = arguments.wind if arguments.wind is not None else scenario.wind
     plan = SimRunPlan(
         mode=arguments.mode,
         cpu_cores=arguments.cpu,
@@ -98,11 +150,23 @@ def plan_from_arguments(
         gpu=arguments.gpu,
         flight_seconds=arguments.flight_seconds,
         nav_source=arguments.nav_source,
-        wind=arguments.wind,
-        run_id=make_run_id(now, arguments.mode, arguments.nav_source, arguments.wind, token),
+        wind=wind,
+        run_id=make_run_id(
+            now,
+            arguments.mode,
+            arguments.nav_source,
+            wind,
+            token,
+            scenario=arguments.scenario,
+            method=arguments.method,
+        ),
+        scenario=arguments.scenario,
+        method=arguments.method,
+        world=scenario.world,
+        seed=arguments.seed,
     )
 
-    return plan, validate_plan(plan, wind_names)
+    return plan, problems + validate_plan(plan, wind_names)
 
 
 def git_output(arguments: list[str], repository: PurePath) -> str | None:

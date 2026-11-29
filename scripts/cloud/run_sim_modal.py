@@ -40,6 +40,7 @@ from sim_plan import (
     executable_paths,
     format_estimate,
     is_safe_run_id,
+    parse_scenarios,
     restore_modes_command,
     summary_lines,
     time_budget,
@@ -53,6 +54,7 @@ REMOTE_SOURCE_ROOT = '/workspace/src'
 REPO_ROOT = repository_root(Path(__file__).resolve()) or Path(REMOTE_SOURCE_ROOT) / 'CINE'
 DOCKER_CONTEXT = REPO_ROOT / 'docker' / 'gazebo-sim'
 WIND_PROFILES = REPO_ROOT / 'cine_gazebo' / 'config' / 'wind_profiles.yaml'
+SCENARIOS = REPO_ROOT / 'cine_gazebo' / 'config' / 'sim_scenarios.json'
 SOURCE_REPOSITORIES = ('CINE', 'CINE-Sensing', 'CINE-Interfaces')
 DOWNLOAD_ROOT = REPO_ROOT / 'eval' / 'runs' / 'modal'
 APP_NAME = 'cine-gazebo-sim'
@@ -260,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         wind_names,
         datetime.now(),
         secrets.token_hex(2),
+        parse_scenarios(SCENARIOS.read_text(encoding='utf-8')),
     )
     plan = plan_with_git_state(plan, REPO_ROOT)
 

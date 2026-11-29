@@ -4,6 +4,7 @@ Imports nothing from Modal or ROS, so bare pytest covers it on any machine. The 
 (run_sim_modal.py) and the in-container driver (sim_container.py) call into it.
 """
 
+import json
 import math
 import re
 import shlex
@@ -13,6 +14,15 @@ from typing import NamedTuple
 
 MODES = ('mission', 'check', 'probe')
 NAV_SOURCES = ('sim', 'vins')
+# 'baseline' flies plain ego-planner on the static route: no arc, no subject tracking and
+# the planner's own B-spline, the "Without" column in docs/results.md.
+METHODS = ('cine', 'baseline')
+# The scenario a run flies when none is named, and its world: the furnished living room.
+# Runs made before 2026-11-28 flew 'cine_field_mission' by default; their run.json says so.
+DEFAULT_SCENARIO = 'living_room'
+DEFAULT_METHOD = 'cine'
+DEFAULT_WORLD = 'living_room'
+SCENARIO_FIELDS = ('label', 'world', 'wind')
 
 # Modal list prices, read from https://modal.com/pricing on 2026-11-20. One "core" is a
 # physical core, two vCPUs. Billing is the larger of request and use, so the runner sets
@@ -156,6 +166,19 @@ class SimRunPlan:
     # The checkout's state on the host, where git exists; the simulator image has none.
     git_commit: str | None = None
     git_dirty: bool | None = None
+    scenario: str = DEFAULT_SCENARIO
+    method: str = DEFAULT_METHOD
+    world: str = DEFAULT_WORLD
+    # Labels the run for pairing (a CINE run and its baseline share one); nothing reads it yet.
+    seed: int | None = None
+
+
+@dataclass(frozen=True)
+class Scenario:
+    name: str
+    label: str
+    world: str
+    wind: str
 
 
 @dataclass(frozen=True)
@@ -220,6 +243,12 @@ def validate_plan(plan: SimRunPlan, wind_names: list[str]) -> list[str]:
             f"wind '{plan.wind}' is not in wind_profiles.yaml ({', '.join(wind_names)})",
         )
 
+    if plan.method not in METHODS:
+        problems.append(f"method '{plan.method}' is not one of {', '.join(METHODS)}")
+
+    if plan.seed is not None and plan.seed < 0:
+        problems.append(f'seed {plan.seed} is negative')
+
     if plan.gpu is not None and plan.gpu not in GPU_USD_PER_SECOND:
         problems.append(f"gpu '{plan.gpu}' is not one of {', '.join(GPU_USD_PER_SECOND)}")
 
@@ -239,8 +268,41 @@ def wind_profile_names(yaml_text: str) -> list[str]:
     return TOP_LEVEL_KEY.findall(yaml_text)
 
 
-def make_run_id(now: datetime, mode: str, nav_source: str, wind: str, token: str) -> str:
-    return f'{now:%Y-%m-%d_%H-%M-%S}_{mode}_{nav_source}_{wind}_{token}'
+def parse_scenarios(json_text: str) -> dict[str, Scenario]:
+    """The scenario catalog (cine_gazebo/config/sim_scenarios.json) by name."""
+
+    scenarios = {}
+
+    for name, entry in json.loads(json_text).items():
+        missing = [field for field in SCENARIO_FIELDS if field not in entry]
+        if missing:
+            raise ValueError(f"scenario '{name}' is missing {', '.join(missing)}")
+
+        scenarios[name] = Scenario(
+            name=name,
+            label=str(entry['label']),
+            world=str(entry['world']),
+            wind=str(entry['wind']),
+        )
+
+    return scenarios
+
+
+def make_run_id(
+    now: datetime,
+    mode: str,
+    nav_source: str,
+    wind: str,
+    token: str,
+    scenario: str = DEFAULT_SCENARIO,
+    method: str = DEFAULT_METHOD,
+) -> str:
+    variant = ''
+
+    if (scenario, method) != (DEFAULT_SCENARIO, DEFAULT_METHOD):
+        variant = f'_{scenario}_{method}'
+
+    return f'{now:%Y-%m-%d_%H-%M-%S}_{mode}_{nav_source}_{wind}{variant}_{token}'
 
 
 def is_safe_run_id(text: str) -> bool:
@@ -354,8 +416,20 @@ def stack_environment(
     if plan.git_dirty is not None:
         git_state['CINE_GIT_DIRTY'] = '1' if plan.git_dirty else '0'
 
+    # gazebo_sim.launch.py reads these as its argument defaults, since the image's
+    # entrypoint passes only nav_source, headless, wind and mission on the command line.
+    scenario = {
+        'CINE_SCENARIO': plan.scenario,
+        'CINE_WORLD': plan.world,
+        'CINE_METHOD': plan.method,
+    }
+
+    if plan.seed is not None:
+        scenario['CINE_SEED'] = str(plan.seed)
+
     return {
         **git_state,
+        **scenario,
         'HEADLESS': 'true',
         'NAV_SOURCE': plan.nav_source,
         'WIND': plan.wind,
@@ -419,6 +493,7 @@ def format_estimate(plan: SimRunPlan, estimate: CostEstimate, launching: bool) -
     gpu = plan.gpu or 'none'
     lines = [
         f'Run {plan.run_id}: mode {plan.mode}, nav_source {plan.nav_source}, wind {plan.wind}',
+        f'  scenario {plan.scenario} (world {plan.world}), method {plan.method}',
         f'  resources: {plan.cpu_cores:g} cores, {plan.memory_gib:g} GiB, gpu {gpu}',
         f'  rate: ${estimate.usd_per_hour:.3f}/hour (Modal list prices read {PRICES_READ_ON})',
         f'  typical: {estimate.typical_seconds / 60:.0f} min, ${estimate.typical_usd:.2f} '
