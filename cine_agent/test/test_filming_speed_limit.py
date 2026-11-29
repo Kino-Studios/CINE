@@ -1,0 +1,324 @@
+import math
+
+import pytest
+from cine_agent.setpoint_sender.filming_speed_limit import (
+    FilmingSpeedLimiter,
+    StampedPoint,
+    SubjectEscapeLimits,
+    speed_cap_at,
+    subject_closing_at,
+    subject_is_closing,
+)
+
+MAX_SPEED_MPS = 0.45
+MAX_ACCEL_MPS2 = 3.7
+STEP_S = 0.05
+ESCAPE_MAX_SPEED_MPS = 1.55
+ESCAPE_RADIUS_M = 1.5
+MIN_CLOSING_SPEED_MPS = 0.45
+ESCAPE_LIMITS = SubjectEscapeLimits(
+    radius_m=ESCAPE_RADIUS_M,
+    max_estimate_age_s=0.5,
+    min_closing_speed_mps=MIN_CLOSING_SPEED_MPS,
+    velocity_window_s=1.0,
+    min_velocity_estimates=3,
+)
+DRONE_POSITION = (0.0, 0.0, 1.5)
+
+
+def _filming_step_speeds(limiter, targets, start_time_s):
+    """Feeds one target per STEP_S while filming and returns each commanded step's speed."""
+
+    previous_position, _ = limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), start_time_s, False)
+    speeds = []
+
+    for step_index, target in enumerate(targets, start=1):
+        position, _ = limiter.limit(
+            target,
+            (0.0, 0.0, 0.0),
+            start_time_s + step_index * STEP_S,
+            True,
+        )
+        speeds.append(math.dist(position, previous_position) / STEP_S)
+        previous_position = position
+
+    return speeds
+
+
+def test_commands_pass_through_untouched_when_not_filming():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    limiter.limit((0.0, 0.0, 1.0), (0.0, 0.0, 0.0), 10.0, False)
+
+    position, velocity = limiter.limit((5.0, -3.0, 2.0), (2.0, 1.0, 0.5), 10.05, False)
+
+    assert position == (5.0, -3.0, 2.0)
+    assert velocity == (2.0, 1.0, 0.5)
+
+
+def test_filming_step_never_exceeds_speed_cap_after_a_large_planner_jump():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    speeds = _filming_step_speeds(limiter, [(5.0, 0.0, 0.0)] * 20, start_time_s=10.0)
+
+    assert max(speeds) * STEP_S <= MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+def test_filming_speed_change_never_exceeds_accel_cap():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    targets = [(5.0, 0.0, 0.0)] * 10 + [(-5.0, 0.0, 0.0)] * 10
+
+    speeds = _filming_step_speeds(limiter, targets, start_time_s=10.0)
+    speed_changes = [abs(later - earlier) for earlier, later in zip([0.0] + speeds, speeds)]
+
+    assert max(speed_changes) <= MAX_ACCEL_MPS2 * STEP_S + 1e-9
+
+
+def test_velocity_feed_forward_is_scaled_to_the_cap_by_vector_length():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, False)
+
+    _, velocity = limiter.limit((0.01, 0.01, 0.0), (0.4, 0.4, 0.0), 10.05, True)
+
+    assert math.hypot(*velocity) == pytest.approx(MAX_SPEED_MPS)
+    assert velocity[0] == pytest.approx(velocity[1])
+    assert velocity[2] == 0.0
+
+
+def test_subject_walking_at_drone_within_escape_radius_is_closing():
+    assert subject_is_closing(
+        DRONE_POSITION,
+        (1.0, 0.0, 1.5),
+        (-1.4, 0.0, 0.0),
+        ESCAPE_RADIUS_M,
+        MIN_CLOSING_SPEED_MPS,
+    )
+
+
+def test_subject_near_but_walking_away_is_not_closing():
+    assert not subject_is_closing(
+        DRONE_POSITION,
+        (1.0, 0.0, 1.5),
+        (1.4, 0.0, 0.0),
+        ESCAPE_RADIUS_M,
+        MIN_CLOSING_SPEED_MPS,
+    )
+
+
+def test_subject_walking_at_drone_outside_escape_radius_is_not_closing():
+    assert not subject_is_closing(
+        DRONE_POSITION,
+        (2.0, 0.0, 1.5),
+        (-1.4, 0.0, 0.0),
+        ESCAPE_RADIUS_M,
+        MIN_CLOSING_SPEED_MPS,
+    )
+
+
+def test_subject_drifting_slower_than_the_closing_threshold_is_not_closing():
+    assert not subject_is_closing(
+        DRONE_POSITION,
+        (1.0, 0.0, 1.5),
+        (-0.05, 0.0, 0.0),
+        ESCAPE_RADIUS_M,
+        MIN_CLOSING_SPEED_MPS,
+    )
+
+
+def test_fresh_estimates_of_subject_walking_at_drone_are_a_threat():
+    recent_estimates = [
+        StampedPoint(time_s=9.4, position=(1.40, 0.0, 1.5)),
+        StampedPoint(time_s=9.7, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert subject_closing_at(10.05, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_one_wild_estimate_of_a_standing_subject_is_no_threat():
+    recent_estimates = [
+        StampedPoint(time_s=9.1, position=(1.1, 0.0, 1.5)),
+        StampedPoint(time_s=9.4, position=(1.1, 0.0, 1.5)),
+        StampedPoint(time_s=9.7, position=(1.1, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.8, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.05, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_stale_subject_estimate_is_no_threat():
+    recent_estimates = [
+        StampedPoint(time_s=9.4, position=(1.40, 0.0, 1.5)),
+        StampedPoint(time_s=9.7, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.6, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_two_estimates_are_too_few_to_be_a_threat():
+    recent_estimates = [
+        StampedPoint(time_s=9.7, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.05, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_estimates_older_than_the_velocity_window_are_ignored():
+    recent_estimates = [
+        StampedPoint(time_s=8.0, position=(3.40, 0.0, 1.5)),
+        StampedPoint(time_s=9.7, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.05, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_estimates_sharing_one_stamp_are_no_threat():
+    recent_estimates = [
+        StampedPoint(time_s=10.0, position=(1.40, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.05, DRONE_POSITION, recent_estimates, ESCAPE_LIMITS)
+
+
+def test_unknown_drone_position_is_no_threat():
+    recent_estimates = [
+        StampedPoint(time_s=9.4, position=(1.40, 0.0, 1.5)),
+        StampedPoint(time_s=9.7, position=(1.00, 0.0, 1.5)),
+        StampedPoint(time_s=10.0, position=(0.58, 0.0, 1.5)),
+    ]
+
+    assert not subject_closing_at(10.05, None, recent_estimates, ESCAPE_LIMITS)
+
+
+def _escape_step_lengths(limiter, target, step_count):
+    """Seeds the limiter at the origin while filming, then escapes towards one distant target."""
+
+    previous_position, _ = limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, True)
+    lengths = []
+
+    for step in range(1, step_count + 1):
+        position, _ = limiter.limit(
+            target,
+            (4.0, 0.0, 0.0),
+            10.0 + step * STEP_S,
+            True,
+            subject_closing=True,
+        )
+        lengths.append(math.dist(position, previous_position))
+        previous_position = position
+
+    return lengths, previous_position
+
+
+def test_escape_moves_faster_than_the_filming_cap():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths, _ = _escape_step_lengths(limiter, (5.0, 0.0, 0.0), 20)
+
+    assert max(lengths) > 2.0 * MAX_SPEED_MPS * STEP_S
+
+
+def test_escape_never_outruns_the_planner_speed_limit():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths, _ = _escape_step_lengths(limiter, (5.0, 0.0, 0.0), 20)
+
+    assert max(lengths) <= ESCAPE_MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+def test_escape_never_jumps_to_a_distant_planner_command():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths, _ = _escape_step_lengths(limiter, (3.0, 0.0, 0.0), 1)
+
+    assert lengths[0] <= ESCAPE_MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+def test_cap_holds_when_subject_is_not_closing():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, True)
+
+    position, _ = limiter.limit(
+        (0.2, 0.0, 0.0),
+        (4.0, 0.0, 0.0),
+        10.05,
+        True,
+        subject_closing=False,
+    )
+
+    assert math.hypot(*position) <= MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+def test_cap_resumes_without_jump_after_escape_ends():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    lengths, escaped_position = _escape_step_lengths(limiter, (5.0, 0.0, 0.0), 10)
+
+    resumed_position, _ = limiter.limit(
+        (5.0, 0.0, 0.0),
+        (4.0, 0.0, 0.0),
+        10.0 + 11 * STEP_S,
+        True,
+        subject_closing=False,
+    )
+
+    assert math.dist(resumed_position, escaped_position) <= lengths[-1] + 1e-9
+    assert resumed_position[0] > escaped_position[0]
+
+
+def _capped_filming_step_lengths(limiter, speed_cap_mps, subject_closing=False):
+    """Seeds the limiter at the origin while filming, then chases a distant target."""
+
+    previous_position, _ = limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, True)
+    lengths = []
+
+    for step in range(1, 21):
+        position, _ = limiter.limit(
+            (5.0, 0.0, 0.0),
+            (4.0, 0.0, 0.0),
+            10.0 + step * STEP_S,
+            True,
+            subject_closing=subject_closing,
+            speed_cap_mps=speed_cap_mps,
+        )
+        lengths.append(math.dist(position, previous_position))
+        previous_position = position
+
+    return lengths
+
+
+def test_filming_step_never_exceeds_the_arc_points_speed_cap():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths = _capped_filming_step_lengths(limiter, speed_cap_mps=0.2)
+
+    assert max(lengths) <= 0.2 * STEP_S + 1e-9
+
+
+def test_arc_speed_cap_above_the_filming_cap_keeps_the_filming_cap():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths = _capped_filming_step_lengths(limiter, speed_cap_mps=1.0)
+
+    assert max(lengths) <= MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+def test_escape_from_a_closing_subject_outruns_the_arc_speed_cap():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+
+    lengths = _capped_filming_step_lengths(limiter, speed_cap_mps=0.2, subject_closing=True)
+
+    assert max(lengths) > 0.2 * STEP_S + 1e-9
+
+
+def test_speed_cap_comes_from_the_nearest_arc_point():
+    rows = [0.0, 0.0, 1.0, 0.3, 2.0, 0.0, 1.0, 0.4]
+
+    assert speed_cap_at((1.8, 0.1, 1.0), rows) == pytest.approx(0.4)
+
+
+def test_no_arc_speed_caps_give_no_cap():
+    assert speed_cap_at((1.8, 0.1, 1.0), []) is None

@@ -4,6 +4,15 @@
     "focus_max_accel_mps2": 3.7,
     "focus_speed_scale": 0.8
   },
+  "subject_escape": {
+    "escape_radius_m": 1.5,
+    "escape_max_speed_mps": 1.55,
+    "subject_estimate_max_age_s": 0.5,
+    "min_closing_speed_mps": 0.45,
+    "velocity_window_s": 1.0,
+    "min_velocity_estimates": 3,
+    "odometry_topic": "/cinematography/drone_odometry"
+  },
   "focus_yaw_constraints": {
     "yawdot_max_framing": 0.6,
     "yaw_lpf_alpha_framing": 0.9
