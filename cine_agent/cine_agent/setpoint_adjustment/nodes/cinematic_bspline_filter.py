@@ -1,3 +1,4 @@
+import json
 import math
 
 import numpy as np
@@ -6,16 +7,28 @@ from cine_config.constants import (
     BsplineFilterParams,
     CinematicConstraints,
     CinematographyParams,
+    ClearanceGuardParams,
     UserRequestedParams,
 )
 from geometry_msgs.msg import PointStamped, PolygonStamped, Vector3Stamped
+from nav_msgs.msg import Odometry
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from std_msgs.msg import Float32MultiArray
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py.point_cloud2 import read_points_numpy
+from std_msgs.msg import Float32MultiArray, String
 from traj_utils.msg import Bspline
 
 from cine_msgs.msg import CinematographyCosts
 
+from ..clearance_guard import (
+    CandidateSpline,
+    GuardVerdict,
+    OccupancyIndex,
+    choose_spline,
+    start_position,
+)
 from ..utils.bspline_utils import arrays_to_msg, msg_to_arrays
 
 
@@ -101,6 +114,37 @@ class CinematicBsplineFilter(Node):
             10,
         )
 
+        self.declare_parameter('odom_topic', ClearanceGuardParams.ODOMETRY_TOPIC)
+        self.occupancy = None
+        self.occupancy_received_at = None
+        self.drone_position = None
+        self.occupancy_sub = self.create_subscription(
+            PointCloud2,
+            ClearanceGuardParams.OCCUPANCY_TOPIC,
+            self.occupancy_callback,
+            1,
+        )
+        self.odometry_sub = self.create_subscription(
+            Odometry,
+            str(self.get_parameter('odom_topic').value),
+            self.odometry_callback,
+            qos_profile_sensor_data,
+        )
+        self.clearance_status_pub = self.create_publisher(
+            String,
+            ClearanceGuardParams.STATUS_TOPIC,
+            10,
+        )
+
+    def occupancy_callback(self, msg: PointCloud2):
+        voxel_centres = read_points_numpy(msg, field_names=('x', 'y', 'z'), skip_nans=True)
+        self.occupancy = OccupancyIndex(voxel_centres, ClearanceGuardParams.VOXEL_SIZE_M)
+        self.occupancy_received_at = self.get_clock().now()
+
+    def odometry_callback(self, msg: Odometry):
+        position = msg.pose.pose.position
+        self.drone_position = np.array([position.x, position.y, position.z], dtype=float)
+
     def light_callback(self, msg: Vector3Stamped):
         vec = np.array([msg.vector.x, msg.vector.y, msg.vector.z], dtype=float)
         norm = np.linalg.norm(vec)
@@ -135,8 +179,61 @@ class CinematicBsplineFilter(Node):
 
     def bspline_callback(self, msg: Bspline):
         adjusted = self.adjust_bspline(msg)
-        if adjusted is not None:
-            self.pub.publish(adjusted)
+        if adjusted is None:
+            return
+
+        verdict = self._guard(msg, adjusted)
+        self.pub.publish(
+            arrays_to_msg(adjusted, verdict.spline.control_points, knots=verdict.spline.knots),
+        )
+        self.clearance_status_pub.publish(
+            String(
+                data=json.dumps(
+                    {
+                        'traj_id': int(msg.traj_id),
+                        'verdict': verdict.label,
+                        'certified_clearance_m': verdict.certified_clearance_m,
+                    },
+                ),
+            ),
+        )
+
+        if verdict.label.startswith('hold'):
+            self.get_logger().warn(
+                f'clearance guard holding: {verdict.label}',
+                throttle_duration_sec=2.0,
+            )
+
+    def _guard(self, planner_msg: Bspline, adjusted_msg: Bspline) -> GuardVerdict:
+        """Checks the adjusted spline, then fallbacks, against the planner's occupancy map."""
+
+        planner_points, planner_knots = msg_to_arrays(planner_msg)
+        adjusted_points, adjusted_knots = msg_to_arrays(adjusted_msg)
+        planner = CandidateSpline(planner_points, planner_knots, int(planner_msg.order))
+        adjusted = CandidateSpline(adjusted_points, adjusted_knots, int(adjusted_msg.order))
+        hold_position = self.drone_position
+        if hold_position is None:
+            hold_position = start_position(planner)
+
+        return choose_spline(
+            adjusted=adjusted,
+            planner=planner,
+            hold_position=hold_position,
+            occupancy=self._fresh_occupancy(),
+            required_clearance_m=(
+                ClearanceGuardParams.DRONE_RADIUS_M + ClearanceGuardParams.CLEARANCE_MARGIN_M
+            ),
+            shrink_fractions=ClearanceGuardParams.SHRINK_FRACTIONS,
+            sample_step_m=ClearanceGuardParams.SAMPLE_STEP_M,
+        )
+
+    def _fresh_occupancy(self) -> OccupancyIndex | None:
+        if self.occupancy_received_at is None:
+            return None
+
+        age_s = (self.get_clock().now() - self.occupancy_received_at).nanoseconds * 1e-9
+
+        return self.occupancy if age_s <= ClearanceGuardParams.MAP_STALE_S else None
 
     def adjust_bspline(self, msg: Bspline) -> Bspline:
         pos_pts, knots = msg_to_arrays(msg)

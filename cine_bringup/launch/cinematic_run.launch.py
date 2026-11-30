@@ -648,6 +648,7 @@ def generate_launch_description():
                     ["'/drone_' + str(", drone_id, ") + '_planning/cinematic_bspline'"],
                 ),
             },
+            {'odom_topic': drone_odometry_topic},
         ],
     )
 

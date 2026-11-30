@@ -250,6 +250,7 @@ class CinematicWaypointGenerator(
             ).value,
         )
         self.PROGRESS_EPS_M = 0.05
+        self.STALL_ROUTE_RESEND_ATTEMPTS = int(WaypointParams.STALL_ROUTE_RESEND_ATTEMPTS)
         self.PROGRESS_TIMEOUT_S = float(
             self.declare_parameter('progress_timeout_s', WaypointParams.PROGRESS_TIMEOUT_S).value,
         )

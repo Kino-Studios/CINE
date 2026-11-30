@@ -131,7 +131,8 @@ class WaypointSequencerMixin:
             and self.dynamic_waypoints is not None
             and getattr(self, 'room_arc', None) is not None
         )
-        if not flies_room_arc:
+        # The baseline flies the mission file as written; its anchors only mark the scored window.
+        if not flies_room_arc and not self.baseline_mode:
             waypoints_to_send = self._remove_anchor_points_from_waypoints(
                 waypoints_to_send,
                 origin=origin,
@@ -147,9 +148,6 @@ class WaypointSequencerMixin:
             waypoints_to_send,
             min_separation=dedup_min_sep,
         )
-
-        if not self.use_dynamic_waypoints:
-            waypoints_to_send = self._apply_descent_tail(waypoints_to_send)
 
         self.active_waypoints = self._limit_consecutive_waypoint_jumps(waypoints_to_send)
 
@@ -334,27 +332,6 @@ class WaypointSequencerMixin:
 
         self.active_waypoints[start_idx:start_idx] = inserts
         self._update_framing_indices()
-
-    def _apply_descent_tail(self, waypoints):
-        if not waypoints or len(waypoints) < 3:
-            return waypoints
-
-        tail_count = max(3, int(len(waypoints) * 0.3))
-        start_idx = max(0, len(waypoints) - tail_count)
-        start_z = waypoints[start_idx][2]
-        target_z = max(self.min_altitude_m, self.world_bounds_min[2])
-        if start_z <= target_z + 1e-3:
-            return waypoints
-
-        adjusted = list(waypoints)
-
-        for i in range(len(waypoints) - start_idx):
-            t = (i + 1) / (len(waypoints) - start_idx)
-            z = start_z + t * (target_z - start_z)
-            wp = adjusted[start_idx + i]
-            adjusted[start_idx + i] = (wp[0], wp[1], z)
-
-        return adjusted
 
     def _deduplicate_waypoints(self, waypoints, min_separation=0.3):
         if not waypoints:
@@ -683,9 +660,20 @@ class WaypointSequencerMixin:
         else:
             if self.enable_progress_skip:
                 elapsed_stuck = (now - self.last_progress_time).nanoseconds / 1e9
-                if elapsed_stuck >= self.PROGRESS_TIMEOUT_S and dist > (
-                    self.waypoint_radius_m * 0.5
-                ):
+                if elapsed_stuck >= self.PROGRESS_TIMEOUT_S and dist > threshold:
+                    # The planner idles once its own trajectory ends, even short of the goal;
+                    # a fresh route makes it plan again from where the drone stopped.
+                    if self.stuck_attempts < self.STALL_ROUTE_RESEND_ATTEMPTS:
+                        self.stuck_attempts += 1
+                        self.get_logger().warn(
+                            f'No progress toward waypoint {self.current_target_index} for '
+                            f'{elapsed_stuck:.1f}s at {dist:.2f} m; sending its route again',
+                        )
+                        self.last_progress_time = now
+                        self._publish_route_window()
+
+                        return
+
                     self.get_logger().warn(
                         f'No progress toward waypoint {self.current_target_index} for {elapsed_stuck:.1f}s; skipping it',
                     )

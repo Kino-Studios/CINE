@@ -37,6 +37,8 @@ def recorded_topics(drone_id: int) -> list[str]:
         '/object_detection/dimensions',
         # cine_eval scores focus and motion from these; without them those checks are skipped.
         '/cinematography/framing_active',
+        # Which spline the clearance guard let through, and the clearance it certified.
+        '/cinematography/clearance_status',
         '/cinematography/subject_position',
         '/mavros/imu/data_raw',
         '/imu_bridge/data_raw',

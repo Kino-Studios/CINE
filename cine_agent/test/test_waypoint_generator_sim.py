@@ -229,6 +229,73 @@ for waypoint in node.static_waypoints:
 shut_down(node, probe, executor)
 """
 
+BASELINE_KEEPS_FILE_HEIGHTS = """
+node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('baseline_mode', 'true')])
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: node.active_waypoints is not None, 10), 'no route'
+heights = [round(waypoint[2], 3) for waypoint in node.active_waypoints]
+assert heights == [2.0] * len(heights), heights
+shut_down(node, probe, executor)
+"""
+
+STALLED_DRONE_GETS_ROUTE_AGAIN_THEN_NEXT_GOAL = """
+node, probe, executor = start(
+    LONG_ROUTE_PARAMETERS + [('baseline_mode', 'true'), ('progress_timeout_s', '0.5')]
+)
+routes = collect(probe, Path, node.route_topic)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: len(routes) > 0, 10), 'no route'
+
+
+def first_goal(route):
+    position = route.poses[0].pose.position
+
+    return [round(position.x, 3), round(position.y, 3), round(position.z, 3)]
+
+
+assert first_goal(routes[-1]) == [0.0, 2.0, 2.0], first_goal(routes[-1])
+first_route_count = len(routes)
+assert spin_until(executor, lambda: len(routes) > first_route_count, 3), 'route not re-sent'
+assert first_goal(routes[-1]) == [0.0, 2.0, 2.0], first_goal(routes[-1])
+assert node.current_target_index == 0
+assert spin_until(executor, lambda: node.current_target_index == 1, 3), 'stuck goal kept'
+assert spin_until(executor, lambda: first_goal(routes[-1]) == [0.0, 4.0, 2.0], 3)
+shut_down(node, probe, executor)
+"""
+
+BASELINE_FLIES_EVERY_FILE_WAYPOINT_WITH_SUBJECT = """
+import json
+import tempfile
+
+# Every gap stays under max_waypoint_jump_m after any one point goes, so a dropped
+# waypoint cannot be re-created by the gap splitter.
+ZIGZAG_ROUTE = [[0, 2, 2], [1, 3, 2], [0, 4, 2], [1, 5, 2], [0, 6, 2], [1, 7, 2]]
+route_file = tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False)
+json.dump(ZIGZAG_ROUTE, route_file)
+route_file.close()
+node, probe, executor = start(
+    [
+        (name, route_file.name if name == 'waypoints_file' else value)
+        for name, value in MISSION_PARAMETERS
+    ]
+    + [('baseline_mode', 'true'), ('start_trigger_topic', '/traj_start_trigger')]
+)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: node.start_pos is not None, 5)
+subject_pub = publisher_for(probe, PointStamped, SUBJECT_TOPIC, executor)
+subject_pub.publish(subject_at(3.0, 4.5, 0.0))
+assert spin_until(executor, lambda: node.anchor_start_world is not None, 5), 'no anchors'
+trigger_pub = publisher_for(probe, PoseStamped, '/traj_start_trigger', executor)
+trigger_pub.publish(PoseStamped())
+assert spin_until(executor, lambda: node.active_waypoints is not None, 10), 'no route'
+route = [[round(value, 3) for value in waypoint] for waypoint in node.active_waypoints]
+assert route == ZIGZAG_ROUTE, (route, node.anchor_start_world, node.anchor_end_world)
+shut_down(node, probe, executor)
+"""
+
 
 LONG_ROUTE_POINTS = [[0, 2, 2], [0, 4, 2], [0, 6, 2], [0, 8, 2], [0, 10, 2], [0, 12, 2]]
 
@@ -284,3 +351,15 @@ def test_file_waypoints_are_unchanged_when_drone_starts_at_origin(tmp_path):
 
 def test_generator_builds_route_around_subject_with_the_four_point_mission(tmp_path):
     _assert_passes(FOUR_POINT_MISSION_AROUND_SUBJECT, tmp_path)
+
+
+def test_baseline_route_keeps_the_file_waypoint_heights(tmp_path):
+    _assert_passes(BASELINE_KEEPS_FILE_HEIGHTS, tmp_path)
+
+
+def test_stalled_drone_gets_its_route_again_then_moves_to_the_next_goal(tmp_path):
+    _assert_passes(STALLED_DRONE_GETS_ROUTE_AGAIN_THEN_NEXT_GOAL, tmp_path)
+
+
+def test_baseline_route_keeps_the_filming_anchor_waypoints(tmp_path):
+    _assert_passes(BASELINE_FLIES_EVERY_FILE_WAYPOINT_WITH_SUBJECT, tmp_path)

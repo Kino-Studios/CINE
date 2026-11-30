@@ -14,7 +14,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
 
-ARG UBUNTU_SNAPSHOT=https://snapshot.ubuntu.com/ubuntu/20261114T000000Z
+# TEMPORARY 2026-11-30: snapshot.ubuntu.com answers 503 for every dated snapshot, so
+# Ubuntu packages come from the live archive. Restore
+# https://snapshot.ubuntu.com/ubuntu/20261114T000000Z once it serves again.
+ARG UBUNTU_SNAPSHOT=http://archive.ubuntu.com/ubuntu
 ARG ROS_SNAPSHOT=http://snapshots.ros.org/jazzy/2026-10-05/ubuntu
 # ASSUMPTION: fingerprint of the key that signs snapshots.ros.org (the "ROS snapshots"
 # key the official EOL ROS images use), which differs from the packages.ros.org key.
@@ -28,7 +31,7 @@ ARG ROS_SNAPSHOT_KEY=4B63CF8FDE49746E98FA01DDAD19BAB3CBF125EA
 RUN set -eux; \
     sed -i -E "s#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?\$#URIs: ${UBUNTU_SNAPSHOT}#" \
         /etc/apt/sources.list.d/ubuntu.sources; \
-    if grep '^URIs:' /etc/apt/sources.list.d/ubuntu.sources | grep -qv 'snapshot\.ubuntu\.com'; then \
+    if grep '^URIs:' /etc/apt/sources.list.d/ubuntu.sources | grep -qvF "${UBUNTU_SNAPSHOT}"; then \
         echo 'ubuntu.sources still names an archive other than the snapshot' >&2; \
         exit 1; \
     fi; \

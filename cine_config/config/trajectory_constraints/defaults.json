@@ -1,13 +1,13 @@
 {
   "kinematic_constraints": {
-    "default_max_velocity_mps": 0.83,
+    "default_max_velocity_mps": 2.0,
     "default_max_accel_mps2": 4.1,
     "default_speed_scale": 0.75,
     "vel_damping": 0.12,
     "pitch_acc_smooth_alpha": 0.78,
     "acc_damping": 0.05,
     "min_dt": 0.05,
-    "max_velocity": 0.83,
+    "max_velocity": 2.0,
     "max_acceleration": 4.1
   },
   "yaw_constraints": {
@@ -33,5 +33,16 @@
     "focus_radius_m": -1.0,
     "focus_radius_tolerance_m": 0.05,
     "focus_altitude_m": -1.0
+  },
+  "clearance_guard": {
+    "drone_radius_m": 0.25,
+    "clearance_margin_m": 0.2,
+    "voxel_size_m": 0.1,
+    "occupancy_topic": "/grid_map/occupancy",
+    "status_topic": "/cinematography/clearance_status",
+    "odometry_topic": "/cinematography/drone_odometry",
+    "map_stale_s": 0.5,
+    "shrink_fractions": [0.5, 0.25],
+    "sample_step_m": 0.02
   }
 }

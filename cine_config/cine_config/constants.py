@@ -243,6 +243,11 @@ class WaypointParams:
         'waypoint_generator_params',
         'enable_progress_skip',
     )
+    STALL_ROUTE_RESEND_ATTEMPTS = config.get(
+        'waypoints',
+        'waypoint_generator_params',
+        'stall_route_resend_attempts',
+    )
     MIN_ORBIT_RADIUS_M = config.get('waypoints', 'waypoint_generator_params', 'min_orbit_radius_m')
     WAYPOINT_RADIUS_M = config.get('waypoints', 'waypoint_generator_params', 'waypoint_radius_m')
     MAX_WAYPOINT_JUMP_M = config.get(
@@ -461,6 +466,19 @@ class BsplineFilterParams:
     # worlds bounds
     WORLD_BOUNDS_MIN = config.get('defaults', 'bspline_filter', 'world_bounds_min')
     WORLD_BOUNDS_MAX = config.get('defaults', 'bspline_filter', 'world_bounds_max')
+
+
+class ClearanceGuardParams:
+    DRONE_RADIUS_M = config.get('defaults', 'clearance_guard', 'drone_radius_m')
+    CLEARANCE_MARGIN_M = config.get('defaults', 'clearance_guard', 'clearance_margin_m')
+    # Must match the planner's grid_map/resolution, since the map publishes voxel centres.
+    VOXEL_SIZE_M = config.get('defaults', 'clearance_guard', 'voxel_size_m')
+    OCCUPANCY_TOPIC = config.get('defaults', 'clearance_guard', 'occupancy_topic')
+    STATUS_TOPIC = config.get('defaults', 'clearance_guard', 'status_topic')
+    ODOMETRY_TOPIC = config.get('defaults', 'clearance_guard', 'odometry_topic')
+    MAP_STALE_S = config.get('defaults', 'clearance_guard', 'map_stale_s')
+    SHRINK_FRACTIONS = config.get('defaults', 'clearance_guard', 'shrink_fractions')
+    SAMPLE_STEP_M = config.get('defaults', 'clearance_guard', 'sample_step_m')
 
 
 class SimulationParams:
