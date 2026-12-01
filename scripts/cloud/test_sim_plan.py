@@ -36,6 +36,7 @@ from sim_plan import (
     summarize_intervals,
     summary_lines,
     time_budget,
+    underlay_build_command,
     upload_ignore_patterns,
     validate_plan,
     wind_profile_names,
@@ -312,6 +313,15 @@ def test_upload_ignores_match_the_files_they_name():
     assert matcher(Path('.git/HEAD'))
     assert matcher(Path('cine_gazebo/models/cine_source_one/meshes/restricted_frame.obj'))
     assert not matcher(Path('cine_gazebo/launch/gazebo_sim.launch.py'))
+
+
+def test_upload_ignores_files_written_locally_while_a_batch_launches():
+    modal = pytest.importorskip('modal')
+    matcher = modal.FilePatternMatcher(*upload_ignore_patterns())
+
+    assert matcher(Path('eval/videos/render_batch_g.log'))
+    assert matcher(Path('eval/videos/some_run/chase.mp4'))
+    assert matcher(Path('.claude/state/working.md'))
 
 
 def test_stack_environment_runs_headless_with_the_plan_choices():
@@ -876,3 +886,35 @@ def test_summary_is_none_when_the_end_points_have_no_real_time_between_them():
     samples = [StatsSample(0.0, 0.0, 1.0), StatsSample(5.0, 10.0, 1.0), StatsSample(0.0, 0.0, 1.0)]
 
     assert summarize_intervals(samples) is None
+
+
+FAKE_COLCON = """#!/usr/bin/env bash
+echo "$*" >> "$COLCON_CALLS"
+if [ "$1" = list ]; then
+  printf 'quadrotor_msgs\nplan_env\nvins\n'
+fi
+"""
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='runs the command in bash')
+def test_underlay_build_leaves_out_ego_planner_and_records_what_it_built(tmp_path):
+    tools = tmp_path / 'tools'
+    tools.mkdir()
+    (tools / 'colcon').write_text(FAKE_COLCON)
+    (tools / 'colcon').chmod(0o755)
+    ros_setup = tmp_path / 'setup.bash'
+    ros_setup.write_text('')
+    calls = tmp_path / 'calls.txt'
+    environment = {'PATH': f'{tools}:/usr/bin:/bin', 'COLCON_CALLS': str(calls)}
+
+    subprocess.run(
+        underlay_build_command(str(tmp_path), str(ros_setup)),
+        shell=True,
+        check=True,
+        env=environment,
+    )
+
+    build_call = calls.read_text().splitlines()[0]
+    assert build_call.startswith('build ')
+    assert '--packages-ignore ego_planner' in build_call
+    assert (tmp_path / 'packages.txt').read_text().split() == ['quadrotor_msgs', 'plan_env', 'vins']

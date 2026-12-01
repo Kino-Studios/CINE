@@ -77,6 +77,14 @@ FAKE_STACK = textwrap.dedent(
         time.sleep(60)
     if behaviour == 'slow_launch':
         time.sleep(1.0)
+    if behaviour == 'finish_mission':
+        launched()
+        print('[cinematic_waypoint_generator-12] [INFO] [1.0] [cinematic_waypoint_generator]: '
+              'Waypoint 6/6 reached: dist=0.454 <= threshold=0.500', flush=True)
+    if behaviour == 'midway':
+        launched()
+        print('[cinematic_waypoint_generator-12] [INFO] [1.0] [cinematic_waypoint_generator]: '
+              'Waypoint 3/6 reached: dist=0.454 <= threshold=0.500', flush=True)
     if behaviour == 'crash_then_fly':
         launched()
         print("[ERROR] [vins_node-5]: process has died [pid 41, exit code -11, cmd 'v'].", flush=True)
@@ -129,6 +137,25 @@ def test_flight_is_interrupted_once_the_flight_time_has_passed(tmp_path):
     assert report.launch_started
     assert report.stopped_by == 'flight_time'
     assert report.ended_by_signal == 'SIGINT'
+
+
+@posix_only
+def test_flight_stops_a_short_tail_after_the_last_waypoint_is_reached(tmp_path):
+    report = _fly(
+        tmp_path,
+        'finish_mission',
+        _limits(flight_seconds=20.0, mission_tail_seconds=0.3),
+    )
+
+    assert report.stopped_by == 'mission_complete'
+    assert report.flight_seconds < 5.0
+
+
+@posix_only
+def test_an_intermediate_waypoint_does_not_end_the_flight(tmp_path):
+    report = _fly(tmp_path, 'midway', _limits(mission_tail_seconds=0.1))
+
+    assert report.stopped_by == 'flight_time'
 
 
 @posix_only
@@ -620,6 +647,22 @@ def test_mission_flight_stops_early_enough_to_shut_down_and_score():
 
     # Allowances: build 3600, weights 900, launch 600, flight 600, shutdown 120, scoring 900.
     assert limits.deadline == 1000.0 + 6720 - 120 - 900
+
+
+def test_a_mission_run_ends_a_tail_after_its_last_waypoint():
+    limits = flight_limits(
+        _run_plan(flight_seconds=600),
+        Timing(mission_tail_seconds=20.0),
+        started=0.0,
+    )
+
+    assert limits.mission_tail_seconds == 20.0
+
+
+def test_a_check_run_never_ends_on_a_waypoint():
+    limits = flight_limits(_run_plan(mode='check'), Timing(), started=0.0)
+
+    assert limits.mission_tail_seconds is None
 
 
 def test_check_mode_waits_out_the_smoke_scripts_own_three_stage_shutdown():

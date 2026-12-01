@@ -49,6 +49,9 @@ from sim_plan import (
 )
 
 LAUNCH_MARKER = b'[INFO] [launch]'
+# The waypoint generator logs the final waypoint as "Waypoint N/N reached"; nothing
+# flies after it, so the run ends a short tail later instead of waiting out the timer.
+MISSION_DONE_LINE = re.compile(rb'Waypoint (\d+)/\1 reached')
 # Lines worth repeating in Modal's live log; the full output goes to launch.log.
 ECHOED_LINE = re.compile(
     r'process has died|^Summary: |Failed\s+<<<|^(PASS|FAIL):|\[launch\]: All log files',
@@ -111,6 +114,8 @@ class Timing:
     sample_seconds: float = 30.0
     # Below this much free memory the stack is stopped while its bag can still close.
     memory_stop_gib: float = 1.0
+    # Wall time flown after the final waypoint, so the bag holds the drone settling.
+    mission_tail_seconds: float = 20.0
 
 
 DEFAULT_TIMING = Timing()
@@ -125,6 +130,8 @@ class FlightLimits:
     poll_seconds: float
     interrupt_grace_seconds: float
     terminate_grace_seconds: float
+    # None never ends the flight on the final waypoint.
+    mission_tail_seconds: float | None = None
 
 
 @dataclass
@@ -286,6 +293,7 @@ class _LogFollower:
         self.handle = path.open('rb')
         self.partial = b''
         self.launched = False
+        self.mission_done = False
 
     def poll(self) -> None:
         chunk = self.handle.read()
@@ -298,6 +306,9 @@ class _LogFollower:
         for line in lines:
             if LAUNCH_MARKER in line:
                 self.launched = True
+
+            if MISSION_DONE_LINE.search(line):
+                self.mission_done = True
 
             text = line.decode(errors='replace')
             if ECHOED_LINE.search(text):
@@ -324,6 +335,7 @@ def fly(
     report = FlightReport()
     started = time.monotonic()
     launched_at = None
+    mission_done_at = None
     midflight_thread = None
     follower = None
 
@@ -349,6 +361,9 @@ def fly(
                 launched_at = now
                 report.launch_started = True
                 report.launch_seconds = now - started
+
+            if mission_done_at is None and follower.mission_done:
+                mission_done_at = now
 
             if exit_code is not None:
                 report.stack_exit_code = exit_code
@@ -378,6 +393,12 @@ def fly(
                 and flown >= limits.flight_seconds
             ):
                 report.stopped_by = 'flight_time'
+            elif (
+                mission_done_at is not None
+                and limits.mission_tail_seconds is not None
+                and now - mission_done_at >= limits.mission_tail_seconds
+            ):
+                report.stopped_by = 'mission_complete'
 
             if report.stopped_by is not None:
                 # The flight ends here; the shutdown that follows is not flight time.
@@ -938,6 +959,7 @@ def flight_limits(plan: SimRunPlan, timing: Timing, started: float) -> FlightLim
             else timing.interrupt_grace_seconds
         ),
         terminate_grace_seconds=timing.terminate_grace_seconds,
+        mission_tail_seconds=timing.mission_tail_seconds if plan.mode == 'mission' else None,
     )
 
 

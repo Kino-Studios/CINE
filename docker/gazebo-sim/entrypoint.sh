@@ -11,6 +11,8 @@ set -euo pipefail
 readonly WORKSPACE_SOURCE=/workspace/src
 readonly COLCON_BASE=/workspace/colcon
 readonly CINE_VENV=/opt/cine-venv
+# Prebuilt in the cloud image (scripts/cloud/sim_plan.py); its packages are linked, not rebuilt.
+readonly UNDERLAY=/opt/cine-underlay
 
 source_ros_script() {
   # ROS setup scripts read unset variables, so nounset is off while they run.
@@ -31,6 +33,13 @@ use_cine_venv() {
 
 source_ros_script /opt/ros/jazzy/setup.bash
 
+underlay_arguments=()
+if [ -f "${UNDERLAY}/install/setup.bash" ]; then
+  source_ros_script "${UNDERLAY}/install/setup.bash"
+  mapfile -t underlay_packages <"${UNDERLAY}/packages.txt"
+  underlay_arguments=(--packages-ignore "${underlay_packages[@]}")
+fi
+
 if [ "$#" -gt 0 ]; then
   if [ -f "${COLCON_BASE}/install/setup.bash" ]; then
     source_ros_script "${COLCON_BASE}/install/setup.bash"
@@ -47,6 +56,7 @@ colcon --log-base "${COLCON_BASE}/log" build \
   --base-paths "${WORKSPACE_SOURCE}" \
   --build-base "${COLCON_BASE}/build" \
   --install-base "${COLCON_BASE}/install" \
+  "${underlay_arguments[@]}" \
   --cmake-args -DBUILD_TESTING=OFF
 source_ros_script "${COLCON_BASE}/install/setup.bash"
 use_cine_venv

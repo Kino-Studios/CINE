@@ -34,6 +34,8 @@ from sim_cli import (
 )
 from sim_plan import (
     MODAL_MAX_TIMEOUT_SECONDS,
+    UNDERLAY_ROOT,
+    UNDERLAY_SOURCES,
     SimRunPlan,
     cloud_dockerfile,
     estimate_cost,
@@ -44,11 +46,13 @@ from sim_plan import (
     restore_modes_command,
     summary_lines,
     time_budget,
+    underlay_build_command,
     upload_ignore_patterns,
     wind_profile_names,
 )
 
 REMOTE_SOURCE_ROOT = '/workspace/src'
+ROS_SETUP = '/opt/ros/jazzy/setup.bash'
 # Inside the container Modal runs this file from /root, where the uploaded checkout
 # stands in for the local one.
 REPO_ROOT = repository_root(Path(__file__).resolve()) or Path(REMOTE_SOURCE_ROOT) / 'CINE'
@@ -116,6 +120,26 @@ def _image() -> modal.Image:
     )
     ignore = FilePatternMatcher(*upload_ignore_patterns())
 
+    # Before the full checkout, so editing CINE code leaves this compiled layer cached.
+    for name, subdirectory in UNDERLAY_SOURCES:
+        remote_directory = f'{UNDERLAY_ROOT}/src/{Path(subdirectory).name}'
+        image = image.add_local_dir(
+            _source_directory(name) / subdirectory,
+            remote_directory,
+            ignore=ignore,
+            copy=True,
+        )
+        prefix = f'{subdirectory}/'
+        executables = [
+            path.removeprefix(prefix)
+            for path in _git_executables(_source_directory(name))
+            if path.startswith(prefix)
+        ]
+        if executables:
+            image = image.run_commands(restore_modes_command(remote_directory, executables))
+
+    image = image.run_commands(underlay_build_command(UNDERLAY_ROOT, ROS_SETUP))
+
     # Copied rather than mounted, so the layer after it can give back the executable bits
     # that a Windows checkout cannot carry; ROS skips a node script that lacks one.
     for name in SOURCE_REPOSITORIES:
@@ -152,7 +176,7 @@ def fly_simulator(plan_fields: dict) -> dict:
         runs=Path(RUNS_MOUNT),
         repo_root=Path(REMOTE_SOURCE_ROOT) / 'CINE',
         colcon_base=Path('/workspace/colcon'),
-        ros_setup=Path('/opt/ros/jazzy/setup.bash'),
+        ros_setup=Path(ROS_SETUP),
         eval_python='/opt/cine-venv/bin/python',
         weights=Path(WEIGHTS_MOUNT),
         xvfb=shutil.which('Xvfb'),

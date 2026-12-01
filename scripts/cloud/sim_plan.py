@@ -98,6 +98,9 @@ UPLOAD_EXCLUDES = (
     '**/install/**',
     '**/log/**',
     '**/eval/runs/**',
+    # Written locally while a batch launches; Modal refuses a file that changes mid-upload.
+    '**/eval/videos/**',
+    '**/.claude/**',
     '**/datasets/**',
     '**/*.mcap',
     '**/*.db3',
@@ -215,7 +218,8 @@ class OutcomeFacts:
     launch_started: bool
     # None while the stack was still running when the driver stopped it.
     stack_exit_code: int | None
-    # 'flight_time', 'memory' or 'deadline' when the driver stopped the stack, else None.
+    # 'flight_time', 'mission_complete', 'memory' or 'deadline' when the driver stopped
+    # the stack, else None.
     stopped_by: str | None
     bag_complete: bool
     crash_count: int
@@ -342,6 +346,37 @@ def _build_user_sections_as_root(original: str) -> str:
             lines.append(line)
 
     return '\n'.join(lines) + '\n'
+
+
+UNDERLAY_ROOT = '/opt/cine-underlay'
+# Stock third-party trees, compiled once into the image so a run builds only CINE code.
+# Each entry is (repository, directory inside it). They rebuild only when they change.
+UNDERLAY_SOURCES = (
+    ('CINE', 'third_party/ego_planner_swarm'),
+    ('CINE-Sensing', 'third_party/vins_fusion'),
+)
+# ego_planner links cine_config, which changes between runs, so each run builds it.
+UNDERLAY_LEFT_OUT = ('ego_planner',)
+UNDERLAY_PARALLEL_WORKERS = 2
+UNDERLAY_MAKE_JOBS = 4
+
+
+def underlay_build_command(root: str, ros_setup: str) -> str:
+    """Builds `root`/src into `root`/install and lists the packages it holds in
+    `root`/packages.txt, which the entrypoint leaves out of each run's build."""
+
+    left_out = ' '.join(UNDERLAY_LEFT_OUT)
+    script = (
+        f'set -eo pipefail; source {ros_setup}; cd {root}; '
+        f'MAKEFLAGS=-j{UNDERLAY_MAKE_JOBS} colcon build --base-paths src '
+        f'--build-base /tmp/cine-underlay-build --install-base install '
+        f'--parallel-workers {UNDERLAY_PARALLEL_WORKERS} --packages-ignore {left_out} '
+        '--cmake-args -DBUILD_TESTING=OFF; '
+        f'colcon list --base-paths src --names-only --packages-ignore {left_out} > packages.txt; '
+        'rm -rf /tmp/cine-underlay-build log'
+    )
+
+    return f"bash -c '{script}'"
 
 
 def cloud_dockerfile(original: str) -> str:
