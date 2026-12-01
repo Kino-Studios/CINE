@@ -1,10 +1,13 @@
 """The indoor rooms the simulator films in: one subject to film, real furniture to fly round."""
 
 import ast
-import json
+import functools
+import importlib
 import math
+import sys
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
+from unittest import mock
 
 import pytest
 import yaml
@@ -17,9 +20,9 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_FILE = PACKAGE_ROOT / 'config' / 'sim_scenarios.json'
 LAUNCH_FILE = PACKAGE_ROOT / 'launch' / 'gazebo_sim.launch.py'
 MODELS_DIRECTORY = PACKAGE_ROOT / 'models'
-# The filming arc the waypoint generator bent into each room's route when the room was
-# approved; cine_eval.scene_descriptors reads the same files.
-ARC_DIRECTORY = PACKAGE_ROOT / 'config' / 'descriptor_arcs'
+# The filming arc is not stored: today's waypoint generator bends it into the mission
+# waypoints at run time, so these tests run that generator as tools/room_arc_check.py does.
+TOOLS_DIRECTORY = PACKAGE_ROOT.parent / 'tools'
 ROOMS = ('living_room', 'office', 'hall')
 # The task's clearance: every route point at least this far from walls, furniture and ceiling.
 ROUTE_CLEARANCE_M = 0.6
@@ -123,8 +126,40 @@ def _route(room):
     return [tuple(point) for point in yaml.safe_load(waypoints_file.read_text())]
 
 
+@functools.cache
 def _arc(room):
-    return [tuple(point) for point in json.loads((ARC_DIRECTORY / f'{room}.json').read_text())]
+    """The route today's generator flies once it bends the filming arc into the mission.
+
+    Set up as room_arc_check.todays_arc sets up the generator, but read back as the whole
+    flown route (lead-in, arc and lead-out spliced into the waypoints), not the arc alone.
+    """
+
+    if str(TOOLS_DIRECTORY) not in sys.path:
+        sys.path.insert(0, str(TOOLS_DIRECTORY))
+
+    room_arc_check = importlib.import_module('room_arc_check')
+    scenario = _scenario(room)
+    route = _route(room)
+    node = room_arc_check.ros_stand_in.ArcPlanningNode()
+    node.static_waypoints = route
+    node.world_bounds_min = tuple(scenario.flight_bounds_min)
+    node.world_bounds_max = tuple(scenario.flight_bounds_max)
+    node.start_pos = route[0]
+    node.current_pos = route[0]
+    node.target_world = tuple(subject_pose(_world_text(room)).position)
+    waypoint_params = room_arc_check.WaypointParams
+    with (
+        mock.patch.object(waypoint_params, 'ARC_SUBJECT_RADIUS_M', scenario.subject.radius_m),
+        mock.patch.object(waypoint_params, 'ARC_SUBJECT_HEIGHT_M', scenario.subject.height_m),
+    ):
+        node.generate_cinematographic_waypoints()
+
+    origin = node.origin_offset
+
+    return [
+        tuple(float(point[axis]) + origin[axis] for axis in range(3))
+        for point in node.dynamic_waypoints or []
+    ]
 
 
 def _route_samples(room):

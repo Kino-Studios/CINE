@@ -121,7 +121,7 @@ SIMULATED_CAMERA_FOCAL_PX = 497.5985575
 DEPTH_OUTPUT_WIDTH = 640
 DEPTH_OUTPUT_HEIGHT = 360
 # The depth camera renders at the depth node's output size. 10 Hz is assumed, not measured: a
-# third of the RGB render cost and still several map updates inside PLANNER_ODOM_DEPTH_TIMEOUT.
+# fraction of the RGB render cost and still several map updates inside PLANNER_ODOM_DEPTH_TIMEOUT.
 SIMULATED_DEPTH_CAMERA = DepthCameraSpec(
     width=DEPTH_OUTPUT_WIDTH,
     height=DEPTH_OUTPUT_HEIGHT,
@@ -150,19 +150,27 @@ SCENARIO_CATALOG_FILE = 'sim_scenarios.json'
 # pose update. Upstream's 1.0 s is shorter than the 1.7 s simulated gap measured between
 # map updates while the depth network runs on CPU, so the simulator allows 3.0 s.
 PLANNER_ODOM_DEPTH_TIMEOUT = 3.0
+# Cloud CPU rendering lags real time, so the camera renders at half the real 30 Hz, bar VINS.
+SIMULATED_RGB_CAMERA_RATE_HZ = 15.0
+REAL_CAMERA_RATE_NAV_SOURCES = ('vins',)
 
 
-def _camera_rate_hz():
-    return float(cine_sensing_config.load('camera')['camera_publisher']['ros__parameters']['fps'])
+def _camera_rate_hz(nav_source):
+    if nav_source in REAL_CAMERA_RATE_NAV_SOURCES:
+        return float(
+            cine_sensing_config.load('camera')['camera_publisher']['ros__parameters']['fps'],
+        )
+
+    return SIMULATED_RGB_CAMERA_RATE_HZ
 
 
-def _render_model(share_directory, airframe, depth_camera):
+def _render_model(share_directory, airframe, depth_camera, nav_source):
     if airframe not in AIRFRAME_MODELS:
         raise ValueError(f"Unknown airframe '{airframe}'; choose one of {sorted(AIRFRAME_MODELS)}")
 
     camera = camera_spec_from_vins_camera(
         cine_sensing_config.load('vins_camera'),
-        _camera_rate_hz(),
+        _camera_rate_hz(nav_source),
     )
     imu_noise = imu_noise_from_vins(cine_sensing_config.load('vins')['vins_config'])
     template_directory = share_directory / 'models' / AIRFRAME_MODELS[airframe]
@@ -210,6 +218,7 @@ def _start_gazebo(context):
         share_directory,
         LaunchConfiguration('airframe').perform(context),
         SIMULATED_DEPTH_CAMERA if depth.renders_simulator_depth else None,
+        LaunchConfiguration('nav_source').perform(context),
     )
     world_path = _render_world(share_directory, world_name, wind_name)
 

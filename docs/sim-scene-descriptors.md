@@ -19,8 +19,10 @@ What each column means:
   included.
 - **Arc points with the subject hidden**: the share of the filming arc's points from which
   the straight line to the centre of the subject's box (`proxy_subject`) passes through
-  another box. The arc is the one the waypoint generator bent into the route when the room
-  was approved, stored in `config/descriptor_arcs/<room>.json`.
+  another box. The arc is not stored: the waypoint generator bends it into the mission
+  waypoints at run time, and `cine_gazebo/test/test_room_worlds.py` regenerates it the same
+  way. The percentages in the table were measured on the arcs stored when each room was approved,
+  before that change.
 - **Subject range**: the distance from the first waypoint to the centre of the subject's box.
 
 To reproduce a row, render the world template with any wind (the boxes do not depend on it)
@@ -30,7 +32,7 @@ and run, from the repository root:
 PYTHONPATH=cine_eval python3 -m cine_eval.scene_descriptors \
     --world <rendered living_room.sdf> \
     --route cine_gazebo/config/living_room_waypoints.yaml \
-    --arc cine_gazebo/config/descriptor_arcs/living_room.json \
+    --arc <generated arc as a JSON list of [x, y, z]> \
     --subject proxy_subject --json
 ```
 
