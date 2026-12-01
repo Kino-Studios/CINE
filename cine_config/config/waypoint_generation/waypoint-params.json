@@ -52,6 +52,21 @@
     "min_clearance_m": 0.5,
     "subject_estimate_margin_m": 0.4
   },
+  "carrot_route": {
+    "enabled": true,
+    "path_spacing_m": 0.05,
+    "lookahead_m": 0.8,
+    "republish_step_m": 0.3,
+    "idle_guard_m": 0.43,
+    "progress_window_m": 0.6,
+    "max_planner_lead_m": 1.0,
+    "max_chord_error_m": 0.055,
+    "derivation": "ego-planner stops once within 0.30 m of its goal (fsm/thresh_no_replan_meter, clamped from 1.0) plus braking 0.83^2/(2*4.1) = 0.084 m; one 0.05 s sequencer tick at 0.83 m/s adds 0.042 m, so the next carrot must arrive while the drone is >= 0.43 m (idle_guard_m) from the old one. lookahead - step = 0.5 m > 0.43 m. Chord cut on a 1.5 m arc: 0.8^2/(8*1.5) = 0.053 m <= max_chord_error_m. A 0.3 m step at 0.83 m/s is one replan per 0.36 s. Progress is measured at ego-planner's commanded position, not the drone: the drone trails it by 0.5-0.9 m at cruise (hall run 02c0-04), and a carrot laid ahead of the drone let the planner finish, idle, and replan from odometry, snapping the command back onto the drone. max_planner_lead_m caps how far that position may lead the drone (above the 0.9 m measured lag), so a guard hold that freezes the drone also freezes the carrot."
+  },
+  "subject_estimate_jump_filter": {
+    "jump_threshold_m": 1.0,
+    "persistence_count": 5
+  },
   "arc_profile": {
     "angle_step_deg": 5.0,
     "radius_step_m": 0.05,
@@ -67,6 +82,11 @@
     "pan_rate_limit_rps": 0.25,
     "subject_point_margin_m": 0.2,
     "max_dense_check_reruns": 5
+  },
+  "goal_obstacle_clearance": {
+    "buffer_m": 0.15,
+    "search_radius_m": 1.0,
+    "search_step_m": 0.05
   },
   "room_arc_ros": {
     "enabled": true,

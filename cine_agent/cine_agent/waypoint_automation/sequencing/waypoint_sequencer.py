@@ -1,8 +1,59 @@
 import math
 
-from geometry_msgs.msg import PoseStamped
+from cine_config.constants import ClearanceGuardParams, WaypointParams
+from geometry_msgs.msg import PointStamped, PoseStamped
 from nav_msgs.msg import Path
 from std_msgs.msg import Bool
+
+from ..pathing.goal_obstacle_clearance import goal_clear_of_obstacles
+from ..pathing.path_builder import subject_body_clearance_m
+from ..pathing.room_arc_mixin import BOUNDS_TOLERANCE_M
+from ..pathing.smooth_reference import (
+    build_smooth_reference_path,
+    carrot_arc_length,
+    carrot_due,
+    point_at_arc_length,
+    project_progress,
+)
+
+
+def push_goal_out_of_subject_floor(
+    goal_world,
+    subject_world,
+    subject_radius_m,
+    subject_height_m,
+    clearance_floor_m,
+):
+    """`goal_world` moved level and straight away from the subject until the airframe clears
+    the subject's body by `clearance_floor_m`; a goal already that clear is returned as it is.
+    """
+
+    goal_world = tuple(float(coordinate) for coordinate in goal_world)
+    if (
+        subject_body_clearance_m(goal_world, subject_world, subject_radius_m, subject_height_m)
+        >= clearance_floor_m
+    ):
+        return goal_world
+
+    reach_m = float(clearance_floor_m) + float(WaypointParams.ARC_AIRFRAME_RADIUS_M)
+    above_head_m = max(0.0, goal_world[2] - float(subject_height_m))
+    needed_horizontal_m = float(subject_radius_m) + math.sqrt(
+        max(0.0, reach_m * reach_m - above_head_m * above_head_m),
+    )
+    offset_x = goal_world[0] - float(subject_world[0])
+    offset_y = goal_world[1] - float(subject_world[1])
+    horizontal_m = math.hypot(offset_x, offset_y)
+    if horizontal_m < 1e-9:
+        # Straight over the estimate every bearing is equally far from the body.
+        offset_x, offset_y, horizontal_m = 1.0, 0.0, 1.0
+
+    scale = needed_horizontal_m / horizontal_m
+
+    return (
+        float(subject_world[0]) + offset_x * scale,
+        float(subject_world[1]) + offset_y * scale,
+        goal_world[2],
+    )
 
 
 class WaypointSequencerMixin:
@@ -469,9 +520,94 @@ class WaypointSequencerMixin:
         if self.current_target_index >= len(self.active_waypoints):
             return True
 
-        target_world = self._rel_to_world(self.active_waypoints[self.current_target_index])
+        target_world = self._waypoint_goal_world(self.current_target_index)
 
         return self._distance_to(target_world) <= self._current_distance_threshold()
+
+    def _waypoint_goal_world(self, index):
+        """Where waypoint `index` is sent and counted reached: out of the subject's floor and
+        clear of mapped obstacles by the guard's margin.
+        """
+
+        return self._goal_to_send(self._rel_to_world(self.active_waypoints[index]))
+
+    def _goal_to_send(self, goal_world):
+        return self._goal_clear_of_obstacles(self._goal_outside_subject_floor(goal_world))
+
+    def _subject_clearance_floor_m(self):
+        return float(WaypointParams.ARC_MIN_SUBJECT_CLEARANCE_M) + float(
+            WaypointParams.ARC_SUBJECT_ESTIMATE_MARGIN_M,
+        )
+
+    def _goal_outside_subject_floor(self, goal_world):
+        # The arc keeps this floor when it is scored, but a transit goal, or an arc built on an
+        # older estimate, can still sit inside it. The baseline flies the mission file as written.
+        subject_world = self.target_world or self.last_target_world
+        if self.baseline_mode or subject_world is None:
+            return goal_world
+
+        return push_goal_out_of_subject_floor(
+            goal_world,
+            subject_world,
+            *self._arc_subject_size(),
+            self._subject_clearance_floor_m(),
+        )
+
+    def _fresh_goal_occupancy(self):
+        """The clearance guard's occupancy map while it is fresh enough for the guard to use."""
+
+        received_at = getattr(self, 'goal_occupancy_received_at', None)
+        if received_at is None:
+            return None
+
+        age_s = (self.get_clock().now() - received_at).nanoseconds * 1e-9
+
+        return self.goal_occupancy if age_s <= float(ClearanceGuardParams.MAP_STALE_S) else None
+
+    def _goal_may_be_sent_to(self, point):
+        if math.dist(point, self._clamp_waypoint_to_bounds(point)) > BOUNDS_TOLERANCE_M:
+            return False
+
+        subject_world = self.target_world or self.last_target_world
+        if subject_world is None:
+            return True
+
+        return (
+            subject_body_clearance_m(point, subject_world, *self._arc_subject_size())
+            >= self._subject_clearance_floor_m()
+        )
+
+    def _goal_clear_of_obstacles(self, goal_world):
+        # Every spline ending inside the guard's margin fails it, so the drone would hold there.
+        # The baseline flies the mission file as written.
+        occupancy = self._fresh_goal_occupancy()
+        if self.baseline_mode or occupancy is None:
+            return goal_world
+
+        required_clearance_m = (
+            float(ClearanceGuardParams.DRONE_RADIUS_M)
+            + float(ClearanceGuardParams.CLEARANCE_MARGIN_M)
+            + float(WaypointParams.GOAL_OBSTACLE_BUFFER_M)
+        )
+        cleared = goal_clear_of_obstacles(
+            goal_world,
+            occupancy.clearance_at,
+            required_clearance_m,
+            self._goal_may_be_sent_to,
+            float(WaypointParams.GOAL_OBSTACLE_SEARCH_RADIUS_M),
+            float(WaypointParams.GOAL_OBSTACLE_SEARCH_STEP_M),
+        )
+        if cleared is None:
+            self.get_logger().warn(
+                f'No goal within {float(WaypointParams.GOAL_OBSTACLE_SEARCH_RADIUS_M):.1f} m of '
+                f'{tuple(round(coordinate, 2) for coordinate in goal_world)} clears obstacles by '
+                f'{required_clearance_m:.2f} m; sending it unmoved',
+                throttle_duration_sec=2.0,
+            )
+
+            return goal_world
+
+        return cleared
 
     def _publish_framing_active(self, active):
         active = bool(active)
@@ -519,8 +655,28 @@ class WaypointSequencerMixin:
         self.baseline_framing_pub.publish(msg)
         self.baseline_framing_active = active
 
+    def _publish_filming_entry(self):
+        """Where the baseline's filming window starts, so the setpoint adapter can slow the
+        drone before the cue rather than braking hard after it. Sent again only when it moves.
+        """
+
+        if self.framing_start_idx is None:
+            return
+
+        entry = tuple(float(value) for value in self._waypoint_goal_world(self.framing_start_idx))
+        if entry == self.filming_entry_sent:
+            return
+
+        message = PointStamped()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.frame_id = self.frame_id
+        message.point.x, message.point.y, message.point.z = entry
+        self.filming_entry_pub.publish(message)
+        self.filming_entry_sent = entry
+
     def _publish_framing_states(self, framing_active):
         if self.baseline_mode:
+            self._publish_filming_entry()
             self._publish_framing_active(False)
             self._publish_baseline_framing_active(framing_active)
         else:
@@ -528,6 +684,18 @@ class WaypointSequencerMixin:
             self._publish_baseline_framing_active(False)
 
     def _add_goal_to_route_window(self, target_world, idx: int):
+        goal = self._route_goal_pose(target_world, idx)
+        self.route_goals_by_index[idx] = goal
+        self.sent_waypoints_history.append(target_world)
+
+        if idx == self.current_target_index:
+            self.last_progress_time = self.get_clock().now()
+            self.last_progress_dist = self._distance_to(target_world)
+            self.stuck_attempts = 0
+
+    def _route_goal_pose(self, target_world, idx: int):
+        """The planner goal at `target_world`, facing the subject when `idx` is on the arc."""
+
         goal = PoseStamped()
         goal.header.stamp = self.get_clock().now().to_msg()
         goal.header.frame_id = self.frame_id
@@ -558,16 +726,151 @@ class WaypointSequencerMixin:
         qz = math.sin(0.5 * yaw)
         goal.pose.orientation.w = qw
         goal.pose.orientation.z = qz
-        self.route_goals_by_index[idx] = goal
-        self.sent_waypoints_history.append(target_world)
 
-        if idx == self.current_target_index:
-            self.last_progress_time = self.get_clock().now()
-            self.last_progress_dist = self._distance_to(target_world)
-            self.stuck_attempts = 0
+        return goal
+
+    def _init_carrot_route_state(self, enabled):
+        self.carrot_route_enabled = bool(enabled)
+        self.carrot_path = None
+        self.carrot_waypoint_arc_lengths_m = ()
+        self.carrot_progress_m = 0.0
+        self.carrot_planner_progress_m = 0.0
+        self.carrot_published_arc_length_m = None
+        self.carrot_goal = None
+        self.planner_reference_pos = None
+
+    def _flies_carrot_route(self):
+        return getattr(self, 'carrot_route_enabled', False) and not self.baseline_mode
+
+    def _build_carrot_route(self):
+        """Lays the smooth path through every waypoint and finds the drone's place on it."""
+
+        waypoint_goals = [
+            self._waypoint_goal_world(index) for index in range(len(self.active_waypoints))
+        ]
+        # Before waypoint 0 is reached the drone flies from where it is, as the window did.
+        starts_at_drone = self.current_target_index == 0
+        path_points = [self.current_pos, *waypoint_goals] if starts_at_drone else waypoint_goals
+        path = build_smooth_reference_path(
+            path_points,
+            float(WaypointParams.CARROT_PATH_SPACING_M),
+        )
+        waypoint_arc_lengths_m = (
+            path.waypoint_arc_lengths_m[1:] if starts_at_drone else (path.waypoint_arc_lengths_m)
+        )
+
+        # Only the leg between the last reached waypoint and the next is searched, the one the
+        # reach rule (or a rebuild's resume) put the drone on; a route that doubles back close
+        # to itself cannot pull progress onto its other leg.
+        next_index = min(self.current_target_index, len(waypoint_arc_lengths_m) - 1)
+        leg_start_m = waypoint_arc_lengths_m[next_index - 1] if next_index >= 1 else 0.0
+        self.carrot_path = path
+        self.carrot_waypoint_arc_lengths_m = waypoint_arc_lengths_m
+        self.carrot_progress_m = project_progress(
+            path,
+            self.current_pos,
+            leg_start_m,
+            waypoint_arc_lengths_m[next_index] - leg_start_m,
+        )
+        self.carrot_planner_progress_m = self.carrot_progress_m
+        self.carrot_published_arc_length_m = None
+        self.carrot_goal = None
+
+    def _update_carrot_goal(self):
+        path = self.carrot_path
+        if path is None or self.current_pos is None:
+            return
+
+        self.carrot_progress_m = project_progress(
+            path,
+            self.current_pos,
+            self.carrot_progress_m,
+            float(WaypointParams.CARROT_PROGRESS_WINDOW_M),
+        )
+        planner_progress_m = self._planner_progress_m()
+        arc_lengths_m = self.carrot_waypoint_arc_lengths_m
+        next_index = min(self.current_target_index, len(arc_lengths_m) - 1)
+        carrot_m = carrot_arc_length(
+            path.length_m,
+            planner_progress_m,
+            float(WaypointParams.CARROT_LOOKAHEAD_M),
+            arc_lengths_m[next_index],
+        )
+        published_m = self.carrot_published_arc_length_m
+        # The sequence stops stepping once the last waypoint is reached, so this is the last
+        # chance to send the true end; a carrot that crept short of it would stay short.
+        route_finished = self.current_target_index >= len(arc_lengths_m)
+        if route_finished:
+            carrot_m = path.length_m
+
+        sends_path_end = route_finished and (published_m is None or carrot_m > published_m)
+        if not sends_path_end and not carrot_due(
+            carrot_m,
+            published_m,
+            planner_progress_m,
+            float(WaypointParams.CARROT_REPUBLISH_STEP_M),
+            float(WaypointParams.CARROT_IDLE_GUARD_M),
+        ):
+            return
+
+        # The carrot takes the heading of the waypoint it is heading for.
+        heading_index = next(
+            (index for index, arc_length_m in enumerate(arc_lengths_m) if arc_length_m >= carrot_m),
+            len(arc_lengths_m) - 1,
+        )
+        carrot_world = point_at_arc_length(path, carrot_m)
+        self.carrot_goal = self._route_goal_pose(carrot_world, heading_index)
+        self.carrot_published_arc_length_m = carrot_m
+        self.sent_waypoints_history.append(carrot_world)
+        self._publish_carrot_route()
+
+    def _planner_progress_m(self):
+        """How far along the path ego-planner's commanded position is. The drone trails that
+        position, and a carrot laid ahead of the drone alone let the planner reach it, stop, and
+        replan from the drone, snapping the command back.
+
+        Never behind the drone, nor more than `CARROT_MAX_PLANNER_LEAD_M` ahead of it, so a
+        clearance guard holding the drone still holds the carrot too.
+        """
+
+        if self.planner_reference_pos is None:
+            return self.carrot_progress_m
+
+        self.carrot_planner_progress_m = project_progress(
+            self.carrot_path,
+            self.planner_reference_pos,
+            max(self.carrot_planner_progress_m, self.carrot_progress_m),
+            float(WaypointParams.CARROT_PROGRESS_WINDOW_M),
+        )
+
+        lead_cap_m = self.carrot_progress_m + float(WaypointParams.CARROT_MAX_PLANNER_LEAD_M)
+
+        return min(self.carrot_planner_progress_m, lead_cap_m)
+
+    def _publish_carrot_route(self):
+        # ego-planner keeps flying, without a replan, when a route starts at the goal it is
+        # already flying to; only an idle planner plans again. So resending the same carrot
+        # after a stall restarts a planner that stopped short and leaves a flying one alone.
+        if self.carrot_goal is None:
+            return
+
+        route = Path()
+        route.header.stamp = self.get_clock().now().to_msg()
+        route.header.frame_id = self.frame_id
+        position = self.carrot_goal.pose.position
+        position.x, position.y, position.z = self._goal_to_send(
+            (position.x, position.y, position.z),
+        )
+        route.poses = [self.carrot_goal]
+        self.route_pub.publish(route)
 
     def _prefill_waypoint_queue(self):
         if self.active_waypoints is None or self.current_pos is None:
+            return
+
+        if self._flies_carrot_route():
+            self._update_carrot_goal()
+
             return
 
         lookahead = self.WAYPOINT_LOOKAHEAD
@@ -584,7 +887,7 @@ class WaypointSequencerMixin:
             and (self.last_published_index - self.current_target_index + 1) < lookahead
         ):
             next_idx = self.last_published_index + 1
-            target_world = self._rel_to_world(self.active_waypoints[next_idx])
+            target_world = self._waypoint_goal_world(next_idx)
             self._add_goal_to_route_window(target_world, next_idx)
             self.last_published_index = next_idx
             window_grew = True
@@ -595,6 +898,11 @@ class WaypointSequencerMixin:
     def _publish_route_window(self):
         # The planner replaces its queue with each route. Sending goals one at a time made it
         # append them, so the goals of every abandoned route stayed queued ahead of the new one.
+        if self._flies_carrot_route():
+            self._publish_carrot_route()
+
+            return
+
         self.route_goals_by_index = {
             index: goal
             for index, goal in self.route_goals_by_index.items()
@@ -612,6 +920,13 @@ class WaypointSequencerMixin:
         route.poses = [
             self.route_goals_by_index[index] for index in sorted(self.route_goals_by_index)
         ]
+        # Queued goals were placed against the estimate of their time; this one may have moved.
+        for goal in route.poses:
+            position = goal.pose.position
+            position.x, position.y, position.z = self._goal_to_send(
+                (position.x, position.y, position.z),
+            )
+
         self.route_pub.publish(route)
 
     def _reset_and_prefill_queue(self):
@@ -620,6 +935,10 @@ class WaypointSequencerMixin:
 
         self.last_published_index = self.current_target_index - 1
         self.route_goals_by_index = {}
+
+        if self._flies_carrot_route() and self.current_pos is not None and self.active_waypoints:
+            self._build_carrot_route()
+
         self._prefill_waypoint_queue()
 
     def _step_waypoint_sequence(self):
@@ -637,7 +956,7 @@ class WaypointSequencerMixin:
         framing_active = self._framing_window_open()
         self._publish_framing_states(framing_active)
 
-        target_world = self._rel_to_world(self.active_waypoints[self.current_target_index])
+        target_world = self._waypoint_goal_world(self.current_target_index)
 
         dx = self.current_pos[0] - target_world[0]
         dy = self.current_pos[1] - target_world[1]

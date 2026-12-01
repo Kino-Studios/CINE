@@ -308,20 +308,39 @@ class AnchorMixin:
 
         self.anchor_marker_pub.publish(markers)
 
-    def _publish_anchor_focus_distance(self):
-        if self.anchor_distance_pub is None or self.anchor_focus_distance is None:
+    def _publish_anchor_focus_distance(self, distance_m=None):
+        """Publishes the focus target; `distance_m` defaults to the anchor focus distance."""
+
+        # The baseline flies the mission file with no focus control, so it has no target.
+        if self.anchor_distance_pub is None or self.baseline_mode:
             return
 
-        if not math.isfinite(self.anchor_focus_distance) or self.anchor_focus_distance <= 0.0:
+        if distance_m is None:
+            distance_m = self.anchor_focus_distance
+
+        if distance_m is None or not math.isfinite(distance_m) or distance_m <= 0.0:
+            return
+
+        published_m = getattr(self, 'published_focus_distance', None)
+        if self.framing_active and published_m is not None:
+            # The shot is scored against the radius filming started at; a rebuild mid-shot
+            # (a fallback arc, a re-planned room arc) does not move the drone off it.
+            if abs(float(distance_m) - published_m) > 1e-6:
+                self.get_logger().info(
+                    f'Focus target locked at {published_m:.3f} m while filming; '
+                    f'not publishing {float(distance_m):.3f} m',
+                )
+
             return
 
         self.get_logger().info(
-            f'Publishing anchor focus distance: {self.anchor_focus_distance:.3f} m '
+            f'Publishing focus target distance: {float(distance_m):.3f} m '
             f'(source={self.anchor_source} start={self.anchor_start_idx} end={self.anchor_end_idx})',
         )
         msg = Float32()
-        msg.data = float(self.anchor_focus_distance)
+        msg.data = float(distance_m)
         self.anchor_distance_pub.publish(msg)
+        self.published_focus_distance = float(distance_m)
 
     def _find_candidate_indices(self, target_world):
         if self.active_waypoints is None:

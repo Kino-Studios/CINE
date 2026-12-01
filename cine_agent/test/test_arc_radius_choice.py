@@ -275,6 +275,8 @@ class RouteFlyingNode(ArcPlanningNode):
         self.route_window_start = None
         self.framing_active_pub = FakePublisher()
         self.baseline_framing_pub = FakePublisher()
+        self.filming_entry_pub = FakePublisher()
+        self.filming_entry_sent = None
         self.baseline_framing_active = False
         self.sent_waypoints_history = []
         self.last_progress_time = None
@@ -458,6 +460,37 @@ def test_estimate_moving_during_filming_leaves_arc_frozen():
     assert node.dynamic_waypoints == waypoints_before
     assert node.anchor_focus_distance == focus_distance_before
     assert len(node.anchor_distance_pub.messages) == published_before
+
+
+def test_cost_chosen_arc_publishes_its_radius_as_the_focus_target():
+    node = ArcPlanningNode()
+    node.target_world = SUBJECT
+
+    node.generate_cinematographic_waypoints()
+
+    chosen_radius = float(_logged_arc_choice(node).group('chosen'))
+    assert node.anchor_distance_pub.messages[-1].data == pytest.approx(chosen_radius)
+
+
+def test_fallback_rebuild_during_filming_keeps_the_published_focus_target():
+    node = _node_flying_towards_the_arc()
+    target_before_filming = node.anchor_distance_pub.messages[-1].data
+    node.current_target_index = 4
+    node.framing_active = True
+    node.enable_cost_optimization = False
+
+    node.generate_cinematographic_waypoints()
+
+    assert node.anchor_distance_pub.messages[-1].data == pytest.approx(target_before_filming)
+
+
+def test_baseline_publishes_no_focus_target_on_a_subject_estimate():
+    node = ArcPlanningNode()
+    node.baseline_mode = True
+
+    node.target_world_callback(_subject_estimate(SUBJECT))
+
+    assert node.anchor_distance_pub.messages == []
 
 
 def test_rebuild_before_entry_sends_the_drone_forward_not_back_to_the_route_start():

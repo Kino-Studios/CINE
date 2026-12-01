@@ -153,6 +153,22 @@ assert received[0].data is True
 shut_down(node, probe, executor)
 """
 
+LATE_ADAPTER_LEARNS_BASELINE_CUE = """
+from cine_agent.setpoint_sender.planner_setpoint_adapter import PlannerSetpointAdapter
+
+node, probe, executor = start()
+node._publish_baseline_framing_active(True)
+spin_for(executor, 0.2)
+adapter = PlannerSetpointAdapter()
+executor.add_node(adapter)
+assert spin_until(executor, lambda: adapter._baseline_framing_active, 3), (
+    'setpoint adapter never received the baseline filming cue'
+)
+executor.remove_node(adapter)
+adapter.destroy_node()
+shut_down(node, probe, executor)
+"""
+
 HOLD_GOALS_FOR_ESTIMATE = """
 node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('subject_wait_timeout_s', '30.0')])
 goals = collect(probe, Path, node.route_topic)
@@ -235,6 +251,76 @@ odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
 odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
 assert spin_until(executor, lambda: node.active_waypoints is not None, 10), 'no route'
 heights = [round(waypoint[2], 3) for waypoint in node.active_waypoints]
+assert heights == [2.0] * len(heights), heights
+shut_down(node, probe, executor)
+"""
+
+GENERATOR_TRACKS_THE_PLANNERS_COMMANDED_POSITION = """
+from quadrotor_msgs.msg import PositionCommand
+
+node, probe, executor = start()
+command_pub = publisher_for(probe, PositionCommand, node.params.PLANNER_COMMAND_TOPIC, executor)
+command = PositionCommand()
+command.position.x, command.position.y, command.position.z = 1.0, 2.0, 1.5
+command_pub.publish(command)
+assert spin_until(executor, lambda: node.planner_reference_pos is not None, 3), 'no command'
+assert node.planner_reference_pos == (1.0, 2.0, 1.5), node.planner_reference_pos
+shut_down(node, probe, executor)
+"""
+
+ADAPTER_LEARNS_BASELINE_FILMING_ENTRY = """
+from cine_agent.setpoint_sender.planner_setpoint_adapter import PlannerSetpointAdapter
+
+node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('baseline_mode', 'true')])
+adapter = PlannerSetpointAdapter()
+executor.add_node(adapter)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: node.start_pos is not None, 5)
+subject_pub = publisher_for(probe, PointStamped, SUBJECT_TOPIC, executor)
+subject_pub.publish(subject_at(*SUBJECT_BESIDE_ROUTE_MIDDLE))
+assert spin_until(executor, lambda: node.framing_start_idx is not None, 10), (
+    'no filming window',
+    node.anchors_set,
+    node.anchor_start_world,
+    node.anchor_end_world,
+    len(node.active_waypoints or []),
+)
+entry = node._waypoint_goal_world(node.framing_start_idx)
+assert spin_until(executor, lambda: adapter._filming_entry is not None, 3), 'no entry received'
+assert max(abs(a - b) for a, b in zip(adapter._filming_entry, entry)) < 1e-6, (
+    adapter._filming_entry,
+    entry,
+)
+executor.remove_node(adapter)
+adapter.destroy_node()
+shut_down(node, probe, executor)
+"""
+
+GUARD_MAP_REACHES_GOAL_CHECK = """
+import numpy as np
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
+from std_msgs.msg import Header
+from cine_config.constants import ClearanceGuardParams
+
+node, probe, executor = start(LONG_ROUTE_PARAMETERS)
+cloud = create_cloud_xyz32(Header(frame_id='world'), [[1.0, 0.0, 1.0]])
+cloud_pub = publisher_for(probe, PointCloud2, ClearanceGuardParams.OCCUPANCY_TOPIC, executor)
+cloud_pub.publish(cloud)
+assert spin_until(executor, lambda: node._fresh_goal_occupancy() is not None, 5), 'no map'
+clearance = node._fresh_goal_occupancy().clearance_at(np.array([0.0, 0.0, 1.0]))[0]
+assert abs(clearance - (1.0 - 0.05 * 3 ** 0.5)) < 1e-6, clearance
+shut_down(node, probe, executor)
+"""
+
+RESTING_HEIGHT_IS_NOT_ADDED_TO_FILE_HEIGHTS = """
+node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('baseline_mode', 'true')])
+routes = collect(probe, Path, node.route_topic)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.195))
+assert spin_until(executor, lambda: len(routes) > 0, 10), 'no route'
+heights = [round(pose.pose.position.z, 3) for pose in routes[-1].poses]
 assert heights == [2.0] * len(heights), heights
 shut_down(node, probe, executor)
 """
@@ -333,6 +419,10 @@ def test_late_subscriber_receives_current_filming_cue(tmp_path):
     _assert_passes(LATE_SUBSCRIBER_CUE, tmp_path)
 
 
+def test_late_setpoint_adapter_receives_baseline_filming_cue(tmp_path):
+    _assert_passes(LATE_ADAPTER_LEARNS_BASELINE_CUE, tmp_path)
+
+
 def test_generator_holds_goals_until_subject_estimate_arrives(tmp_path):
     _assert_passes(HOLD_GOALS_FOR_ESTIMATE, tmp_path)
 
@@ -355,6 +445,22 @@ def test_generator_builds_route_around_subject_with_the_four_point_mission(tmp_p
 
 def test_baseline_route_keeps_the_file_waypoint_heights(tmp_path):
     _assert_passes(BASELINE_KEEPS_FILE_HEIGHTS, tmp_path)
+
+
+def test_drone_resting_height_is_not_added_to_file_waypoint_heights(tmp_path):
+    _assert_passes(RESTING_HEIGHT_IS_NOT_ADDED_TO_FILE_HEIGHTS, tmp_path)
+
+
+def test_generator_checks_goals_against_the_clearance_guards_map(tmp_path):
+    _assert_passes(GUARD_MAP_REACHES_GOAL_CHECK, tmp_path)
+
+
+def test_generator_tracks_where_the_planner_is_commanding_the_drone(tmp_path):
+    _assert_passes(GENERATOR_TRACKS_THE_PLANNERS_COMMANDED_POSITION, tmp_path)
+
+
+def test_adapter_learns_where_the_baseline_filming_window_starts(tmp_path):
+    _assert_passes(ADAPTER_LEARNS_BASELINE_FILMING_ENTRY, tmp_path)
 
 
 def test_stalled_drone_gets_its_route_again_then_moves_to_the_next_goal(tmp_path):

@@ -1,3 +1,5 @@
+import math
+
 import rclpy
 from cine_config.constants import CinematicConstraints, WaypointParams, config
 from geometry_msgs.msg import PointStamped, PoseStamped
@@ -7,10 +9,13 @@ from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from std_msgs.msg import Bool, Float32MultiArray
 
+from cine_agent.cue_qos import LATCHED_CUE_QOS
 from cine_agent.setpoint_sender.filming_speed_limit import (
     FilmingSpeedLimiter,
     StampedPoint,
     SubjectEscapeLimits,
+    approach_speed_cap,
+    filming_cue_on,
     speed_cap_at,
     subject_closing_at,
 )
@@ -34,6 +39,8 @@ class PlannerSetpointAdapter(Node):
             float(config.get('focus', 'subject_escape', 'escape_max_speed_mps')),
         )
         self._filming = False
+        self._framing_active = False
+        self._baseline_framing_active = False
         self._escape_limits = SubjectEscapeLimits(
             radius_m=float(config.get('focus', 'subject_escape', 'escape_radius_m')),
             max_estimate_age_s=float(
@@ -51,6 +58,15 @@ class PlannerSetpointAdapter(Node):
         self._drone_position: tuple[float, float, float] | None = None
         self._escaping = False
         self._arc_speed_caps: list[float] | None = None
+        self._filming_entry: tuple[float, float, float] | None = None
+        self._last_setpoint: tuple[float, float, float] | None = None
+        self._approach_filming_speed_mps = constraints.FOCUS_MAX_VELOCITY_MPS
+        self._approach_braking_decel_mps2 = float(
+            config.get('focus', 'filming_approach', 'braking_decel_mps2'),
+        )
+        self._approach_response_lag_s = float(
+            config.get('focus', 'filming_approach', 'response_lag_s'),
+        )
 
         self._publisher = self.create_publisher(
             PoseStamped,
@@ -63,16 +79,17 @@ class PlannerSetpointAdapter(Node):
             self._on_position_command,
             10,
         )
-        # Matches the generator's latched publisher, so a late start still learns the cue.
         self._framing_subscription = self.create_subscription(
             Bool,
             '/cinematography/framing_active',
             self._on_framing_active,
-            QoSProfile(
-                depth=1,
-                reliability=QoSReliabilityPolicy.RELIABLE,
-                durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
-            ),
+            LATCHED_CUE_QOS,
+        )
+        self._baseline_framing_subscription = self.create_subscription(
+            Bool,
+            '/cinematography/baseline_framing_active',
+            self._on_baseline_framing_active,
+            LATCHED_CUE_QOS,
         )
         # Latched like the cue: a late start still learns the flown arc's speed caps.
         self._arc_speed_caps_subscription = self.create_subscription(
@@ -84,6 +101,13 @@ class PlannerSetpointAdapter(Node):
                 reliability=QoSReliabilityPolicy.RELIABLE,
                 durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
             ),
+        )
+
+        self._filming_entry_subscription = self.create_subscription(
+            PointStamped,
+            config.get('focus', 'filming_approach', 'entry_topic'),
+            self._on_filming_entry,
+            LATCHED_CUE_QOS,
         )
 
         # Both match their publishers (cost node, odometry relay): reliable, volatile, depth 10.
@@ -101,7 +125,33 @@ class PlannerSetpointAdapter(Node):
         )
 
     def _on_framing_active(self, message: Bool):
-        self._filming = bool(message.data)
+        self._framing_active = bool(message.data)
+        self._update_filming()
+
+    def _on_baseline_framing_active(self, message: Bool):
+        self._baseline_framing_active = bool(message.data)
+        self._update_filming()
+
+    def _update_filming(self):
+        was_filming = self._filming
+        self._filming = filming_cue_on(self._framing_active, self._baseline_framing_active)
+        # A finished window's entry would otherwise slow the rest of the flight.
+        if was_filming and not self._filming:
+            self._filming_entry = None
+
+    def _on_filming_entry(self, message: PointStamped):
+        self._filming_entry = (message.point.x, message.point.y, message.point.z)
+
+    def _approach_cap_mps(self) -> float | None:
+        if self._filming or self._filming_entry is None or self._last_setpoint is None:
+            return None
+
+        return approach_speed_cap(
+            math.dist(self._last_setpoint, self._filming_entry),
+            self._approach_filming_speed_mps,
+            self._approach_braking_decel_mps2,
+            self._approach_response_lag_s,
+        )
 
     def _on_arc_speed_caps(self, message: Float32MultiArray):
         self._arc_speed_caps = list(message.data)
@@ -167,7 +217,9 @@ class PlannerSetpointAdapter(Node):
                 (setpoint.x, setpoint.y, setpoint.z),
                 self._arc_speed_caps or [],
             ),
+            approach_cap_mps=self._approach_cap_mps(),
         )
+        self._last_setpoint = position
 
         message = PoseStamped()
         message.header.stamp = command.header.stamp

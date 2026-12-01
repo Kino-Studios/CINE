@@ -362,6 +362,28 @@ class WaypointParams:
         'arc_subject_clearance',
         'subject_estimate_margin_m',
     )
+    # A detector that flickers onto another object moves the estimate metres at once; such a
+    # jump is believed only once it persists for this many estimates in a row.
+    SUBJECT_ESTIMATE_JUMP_THRESHOLD_M = config.get(
+        'waypoints',
+        'subject_estimate_jump_filter',
+        'jump_threshold_m',
+    )
+    SUBJECT_ESTIMATE_JUMP_PERSISTENCE_COUNT = config.get(
+        'waypoints',
+        'subject_estimate_jump_filter',
+        'persistence_count',
+    )
+    # The cinematic route is flown as one goal moving along a smooth path through the
+    # waypoints (smooth_reference.py); the JSON block's "derivation" explains the distances.
+    CARROT_ROUTE_ENABLED = config.get('waypoints', 'carrot_route', 'enabled')
+    CARROT_PATH_SPACING_M = config.get('waypoints', 'carrot_route', 'path_spacing_m')
+    CARROT_LOOKAHEAD_M = config.get('waypoints', 'carrot_route', 'lookahead_m')
+    CARROT_REPUBLISH_STEP_M = config.get('waypoints', 'carrot_route', 'republish_step_m')
+    CARROT_IDLE_GUARD_M = config.get('waypoints', 'carrot_route', 'idle_guard_m')
+    CARROT_PROGRESS_WINDOW_M = config.get('waypoints', 'carrot_route', 'progress_window_m')
+    CARROT_MAX_PLANNER_LEAD_M = config.get('waypoints', 'carrot_route', 'max_planner_lead_m')
+    CARROT_MAX_CHORD_ERROR_M = config.get('waypoints', 'carrot_route', 'max_chord_error_m')
     # Room-shaped filming arc (arc_profile_solver.py); see its ArcProfileSettings.
     ARC_PROFILE_ANGLE_STEP_DEG = config.get('waypoints', 'arc_profile', 'angle_step_deg')
     ARC_PROFILE_RADIUS_STEP_M = config.get('waypoints', 'arc_profile', 'radius_step_m')
@@ -405,6 +427,19 @@ class WaypointParams:
     # occupancy cloud is ego-planner's inflated grid; its inflation must match
     # grid_map/obstacles_inflation in advanced_param.launch.py. The camera numbers are the
     # planner depth image's (640 x 360 at 276.444 px) and ego-planner's max_ray_length.
+    # Goals the generator sends keep this much more than the clearance guard's threshold
+    # from mapped obstacles, so a goal inside the guard's margin never deadlocks the drone.
+    GOAL_OBSTACLE_BUFFER_M = config.get('waypoints', 'goal_obstacle_clearance', 'buffer_m')
+    GOAL_OBSTACLE_SEARCH_RADIUS_M = config.get(
+        'waypoints',
+        'goal_obstacle_clearance',
+        'search_radius_m',
+    )
+    GOAL_OBSTACLE_SEARCH_STEP_M = config.get(
+        'waypoints',
+        'goal_obstacle_clearance',
+        'search_step_m',
+    )
     ROOM_ARC_ENABLED = config.get('waypoints', 'room_arc_ros', 'enabled')
     ROOM_ARC_REPLAN_RATE_HZ = config.get('waypoints', 'room_arc_ros', 'replan_rate_hz')
     ROOM_ARC_COMMITTED_HORIZON_S = config.get('waypoints', 'room_arc_ros', 'committed_horizon_s')
@@ -470,6 +505,8 @@ class BsplineFilterParams:
 
 class ClearanceGuardParams:
     DRONE_RADIUS_M = config.get('defaults', 'clearance_guard', 'drone_radius_m')
+    # The evaluation gate's 0.30 m minimum clearance (cine_config/config/eval/gate.json), plus
+    # 0.07 m for the drone flying off the certified spline while it tracks it.
     CLEARANCE_MARGIN_M = config.get('defaults', 'clearance_guard', 'clearance_margin_m')
     # Must match the planner's grid_map/resolution, since the map publishes voxel centres.
     VOXEL_SIZE_M = config.get('defaults', 'clearance_guard', 'voxel_size_m')
@@ -754,6 +791,9 @@ class CinematographyParams:
     )
     PLANNER_ROUTE_TOPIC: str = field(
         default_factory=lambda: config.get('topics', 'topics', 'planner_route_topic'),
+    )
+    PLANNER_COMMAND_TOPIC: str = field(
+        default_factory=lambda: config.get('topics', 'topics', 'planner_command_topic'),
     )
     ODOM_TOPIC: str = field(default_factory=lambda: SensorNoiseParams.effective_odom_topic())
     DEPTH_TOPIC: str = field(default_factory=lambda: config.get('topics', 'topics', 'depth_topic'))

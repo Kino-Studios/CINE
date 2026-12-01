@@ -35,18 +35,24 @@ from cine_config.constants import (
     BsplineFilterParams,
     CinematicConstraints,
     CinematographyParams,
+    ClearanceGuardParams,
     LightAvoidanceParams,
     WaypointParams,
+    config,
 )
 from geometry_msgs.msg import PointStamped, PoseArray, PoseStamped, Vector3Stamped
 from nav_msgs.msg import Odometry, Path
+from quadrotor_msgs.msg import PositionCommand
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py.point_cloud2 import read_points_numpy
 from std_msgs.msg import Bool, Float32, Float32MultiArray
 from visualization_msgs.msg import Marker, MarkerArray
 
 from ..cost_functions.cost_functions import CostCalculator
+from ..cue_qos import LATCHED_CUE_QOS
+from ..setpoint_adjustment.clearance_guard import OccupancyIndex
 from .anchors.anchor_mixin import AnchorMixin
 from .detection.detection_mixin import DetectionMixin
 from .io.waypoint_io import WaypointIOMixin
@@ -516,18 +522,21 @@ class CinematicWaypointGenerator(
         self.framing_active_pub = self.create_publisher(
             Bool,
             '/cinematography/framing_active',
-            QoSProfile(
-                depth=1,
-                reliability=QoSReliabilityPolicy.RELIABLE,
-                durability=QoSDurabilityPolicy.TRANSIENT_LOCAL,
-            ),
+            LATCHED_CUE_QOS,
         )
         self.framing_active_timer = self.create_timer(0.1, self._republish_framing_active)
         self.baseline_framing_pub = self.create_publisher(
             Bool,
             '/cinematography/baseline_framing_active',
-            10,
+            LATCHED_CUE_QOS,
         )
+        # Latched like the cue: the setpoint adapter slows the baseline before the window.
+        self.filming_entry_pub = self.create_publisher(
+            PointStamped,
+            config.get('focus', 'filming_approach', 'entry_topic'),
+            LATCHED_CUE_QOS,
+        )
+        self.filming_entry_sent = None
         self.sent_waypoints_viz_pub = self.create_publisher(
             MarkerArray,
             '/cinematography/markers/sent_waypoints',
@@ -600,6 +609,15 @@ class CinematicWaypointGenerator(
             bool(self.declare_parameter('enable_room_arc', WaypointParams.ROOM_ARC_ENABLED).value)
             and not self.baseline_mode,
         )
+        self._init_carrot_route_state(
+            bool(
+                self.declare_parameter(
+                    'enable_carrot_route',
+                    WaypointParams.CARROT_ROUTE_ENABLED,
+                ).value,
+            )
+            and not self.baseline_mode,
+        )
         self.arc_speed_caps_pub = self.create_publisher(
             Float32MultiArray,
             self.room_arc_ros_settings.speed_caps_topic,
@@ -621,6 +639,35 @@ class CinematicWaypointGenerator(
                 self.room_arc_ros_settings.replan_period_s,
                 self._replan_room_arc,
             )
+
+        self.goal_occupancy = None
+        self.goal_occupancy_received_at = None
+
+        if not self.baseline_mode:
+            self.goal_occupancy_sub = self.create_subscription(
+                PointCloud2,
+                ClearanceGuardParams.OCCUPANCY_TOPIC,
+                self._goal_occupancy_callback,
+                1,
+            )
+            # The carrot is laid ahead of where ego-planner is commanding the drone, which the
+            # drone trails; see the sequencer's _planner_progress_m.
+            self.planner_command_sub = self.create_subscription(
+                PositionCommand,
+                self.params.PLANNER_COMMAND_TOPIC,
+                self._planner_command_callback,
+                10,
+            )
+
+    def _planner_command_callback(self, message):
+        position = message.position
+        self.planner_reference_pos = (position.x, position.y, position.z)
+
+    def _goal_occupancy_callback(self, message):
+        # The guard's own map, so a goal that passes here passes the guard too.
+        voxel_centres = read_points_numpy(message, field_names=('x', 'y', 'z'), skip_nans=True)
+        self.goal_occupancy = OccupancyIndex(voxel_centres, ClearanceGuardParams.VOXEL_SIZE_M)
+        self.goal_occupancy_received_at = self.get_clock().now()
 
     def _start_trigger_callback(self, _message):
         self.start_triggered = True
@@ -645,7 +692,8 @@ class CinematicWaypointGenerator(
                 msg.pose.pose.position.y,
                 msg.pose.pose.position.z,
             )
-            self.origin_offset = self.start_pos
+            # Mission heights are world heights; the drone's resting height is not added to them.
+            self.origin_offset = (self.start_pos[0], self.start_pos[1], 0.0)
             self.ready_time = self.get_clock().now()
 
             if self.target_world is not None:

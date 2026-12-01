@@ -1,8 +1,13 @@
 {
   "focus_velocity_constraints": {
-    "focus_max_velocity_mps": 0.95,
+    "focus_max_velocity_mps": 0.45,
     "focus_max_accel_mps2": 3.7,
     "focus_speed_scale": 0.8
+  },
+  "filming_approach": {
+    "braking_decel_mps2": 1.0,
+    "response_lag_s": 0.5,
+    "entry_topic": "/cinematography/filming_entry"
   },
   "subject_escape": {
     "escape_radius_m": 1.5,

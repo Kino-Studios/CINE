@@ -69,6 +69,16 @@ def test_an_obstacle_between_coarse_samples_is_never_reported_clearer_than_it_is
     assert clearance <= 0.25
 
 
+def test_a_drone_just_outside_the_limit_may_fly_straight_away_from_the_obstacle():
+    # The curve starts at x = 1 heading +x at 1 m/s; the voxel sits behind it, 1 mm past the limit.
+    start_clearance_m = REQUIRED_CLEARANCE_M + 0.001
+    occupancy = _occupancy([1.0 - start_clearance_m - VOXEL_HALF_DIAGONAL_M, 0.0, 1.0])
+
+    clearance = certified_clearance(_candidate(STRAIGHT_LINE), occupancy, sample_step_m=0.5)
+
+    assert clearance >= REQUIRED_CLEARANCE_M
+
+
 def test_an_empty_map_certifies_unlimited_clearance():
     occupancy = OccupancyIndex(np.empty((0, 3)), VOXEL_SIZE_M)
 

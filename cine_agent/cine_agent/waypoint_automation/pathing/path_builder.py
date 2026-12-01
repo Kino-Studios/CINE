@@ -455,7 +455,6 @@ class PathBuilderMixin:
         anchor_distance = max(anchor_dist_start, anchor_dist_end)
         focus_distance = max(float(anchor_distance), float(self.min_orbit_radius_m))
         self.anchor_focus_distance = float(focus_distance)
-        self._publish_anchor_focus_distance()
         base_z = self._resolve_framing_altitude_from_anchors(
             start_wp,
             end_wp,
@@ -725,7 +724,17 @@ class PathBuilderMixin:
 
         if actual_focus_distance != self.anchor_focus_distance:
             self.anchor_focus_distance = float(actual_focus_distance)
-            self._publish_anchor_focus_distance()
+
+        # The focus target is the radius the arc holds, not its farthest point: a room arc's
+        # radius varies along it, and every filming instant is scored against this one value.
+        commanded_focus_distance = focus_distance
+
+        if room_arc is not None:
+            commanded_focus_distance = float(
+                numpy.median([math.dist(point, target_world) for point in room_arc.points]),
+            )
+
+        self._publish_anchor_focus_distance(commanded_focus_distance)
 
         suffix = static_world[end_idx + 1 :]
 

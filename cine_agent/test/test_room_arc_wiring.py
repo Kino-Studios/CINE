@@ -13,7 +13,9 @@ import math
 from types import SimpleNamespace
 
 import numpy
+import pytest
 from cine_agent.waypoint_automation.pathing.room_arc_planning import (
+    PlannedArc,
     committed_index,
     speed_cap_rows,
     truncate_arc,
@@ -174,6 +176,25 @@ def test_room_arc_publishes_each_points_speed_cap():
     node.generate_cinematographic_waypoints()
 
     assert node.arc_speed_caps_pub.messages[-1].data == speed_cap_rows(node.room_arc)
+
+
+def test_room_arc_publishes_its_median_standoff_not_its_farthest_point():
+    standoffs_m = (1.75, 1.85, 1.9, 1.95, 2.0)
+    bearings_rad = numpy.radians((200.0, 190.0, 180.0, 170.0, 160.0))
+    points = tuple(
+        (
+            SUBJECT[0] + standoff * math.cos(bearing),
+            SUBJECT[1] + standoff * math.sin(bearing),
+            SUBJECT[2],
+        )
+        for standoff, bearing in zip(standoffs_m, bearings_rad)
+    )
+    varying_arc = PlannedArc(points=points, speed_caps_mps=(0.3,) * len(points), profile=None)
+    node = _room_arc_node()
+
+    node.generate_cinematographic_waypoints(planned_arc=varying_arc)
+
+    assert node.anchor_distance_pub.messages[-1].data == pytest.approx(1.9)
 
 
 def test_fallback_arc_clears_the_published_speed_caps():

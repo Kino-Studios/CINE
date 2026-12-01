@@ -1,8 +1,7 @@
 """Certifies a B-spline's clearance from mapped obstacles and picks the spline the drone may fly.
 
-It holds between samples: by the convex hull property, speed never exceeds L, the largest
-derivative control-point norm, so clearance falls by at most L * h / 2 between samples h s apart.
-"""
+By the convex hull property speed never exceeds L, the largest derivative control-point norm,
+so between samples h s apart with clearances a and b, clearance stays above (a + b - L * h) / 2."""
 
 import math
 from collections.abc import Sequence
@@ -99,9 +98,12 @@ def certified_clearance(
     sample_count = max(2, min(sample_count, MAX_SAMPLES))
     times = np.linspace(start_s, end_s, sample_count)
     sample_spacing_s = duration_s / (sample_count - 1)
-    between_samples_slack_m = max_speed_mps * sample_spacing_s / 2.0
+    sample_clearances = occupancy.clearance_at(curve(times))
+    between_samples = (
+        sample_clearances[:-1] + sample_clearances[1:] - max_speed_mps * sample_spacing_s
+    ) / 2.0
 
-    return float(np.min(occupancy.clearance_at(curve(times)))) - between_samples_slack_m
+    return float(min(np.min(sample_clearances), np.min(between_samples)))
 
 
 def start_position(spline: CandidateSpline) -> np.ndarray:

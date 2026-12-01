@@ -5,6 +5,8 @@ from cine_agent.setpoint_sender.filming_speed_limit import (
     FilmingSpeedLimiter,
     StampedPoint,
     SubjectEscapeLimits,
+    approach_speed_cap,
+    filming_cue_on,
     speed_cap_at,
     subject_closing_at,
     subject_is_closing,
@@ -322,3 +324,59 @@ def test_speed_cap_comes_from_the_nearest_arc_point():
 
 def test_no_arc_speed_caps_give_no_cap():
     assert speed_cap_at((1.8, 0.1, 1.0), []) is None
+
+
+def test_baseline_framing_cue_alone_turns_filming_on():
+    assert filming_cue_on(framing_active=False, baseline_framing_active=True)
+
+
+def test_cinematic_framing_cue_alone_turns_filming_on():
+    assert filming_cue_on(framing_active=True, baseline_framing_active=False)
+
+
+def test_filming_is_off_when_neither_framing_cue_is_on():
+    assert not filming_cue_on(framing_active=False, baseline_framing_active=False)
+
+
+BRAKING_DECEL_MPS2 = 1.0
+RESPONSE_LAG_S = 0.5
+
+
+def test_approach_cap_at_the_filming_entry_is_the_filming_cap():
+    assert approach_speed_cap(0.0, MAX_SPEED_MPS, BRAKING_DECEL_MPS2, RESPONSE_LAG_S) == (
+        pytest.approx(MAX_SPEED_MPS)
+    )
+
+
+def test_approach_cap_lets_the_drone_brake_to_the_filming_cap_by_the_entry():
+    distance_m = 1.2
+
+    speed = approach_speed_cap(distance_m, MAX_SPEED_MPS, BRAKING_DECEL_MPS2, RESPONSE_LAG_S)
+
+    # Distance lost to lag is the excess over the cap the drone carries before braking.
+    lag_distance_m = (speed - MAX_SPEED_MPS) * RESPONSE_LAG_S
+    braking_distance_m = (speed**2 - MAX_SPEED_MPS**2) / (2.0 * BRAKING_DECEL_MPS2)
+    assert lag_distance_m + braking_distance_m == pytest.approx(distance_m)
+
+
+def test_approach_cap_far_from_the_entry_is_above_cruise_speed():
+    assert approach_speed_cap(10.0, MAX_SPEED_MPS, BRAKING_DECEL_MPS2, RESPONSE_LAG_S) > 2.0
+
+
+def test_approach_cap_slows_commands_before_the_filming_cue():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    previous_position, _ = limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, False)
+    lengths = []
+
+    for step in range(1, 21):
+        position, _ = limiter.limit(
+            (5.0, 0.0, 0.0),
+            (4.0, 0.0, 0.0),
+            10.0 + step * STEP_S,
+            False,
+            approach_cap_mps=0.6,
+        )
+        lengths.append(math.dist(position, previous_position))
+        previous_position = position
+
+    assert max(lengths) <= 0.6 * STEP_S + 1e-9

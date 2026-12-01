@@ -1,5 +1,6 @@
 import math
 
+from cine_config.constants import WaypointParams
 from geometry_msgs.msg import PointStamped, Vector3Stamped
 from std_msgs.msg import Float32, Float32MultiArray
 
@@ -8,7 +9,53 @@ from ...cost_functions.subject_projection import CameraIntrinsics, camera_pixel_
 ARC_REBUILD_DISTANCE_M = 0.5
 
 
+class SubjectEstimateJumpFilter:
+    """Holds back an estimate that jumps from the accepted one until the jump persists.
+
+    A jump is believed once `persistence_count` estimates in a row land far from the accepted
+    estimate and near one another; any estimate near the accepted one starts the count again.
+    """
+
+    def __init__(self, jump_threshold_m, persistence_count):
+        self.jump_threshold_m = float(jump_threshold_m)
+        self.persistence_count = int(persistence_count)
+        self.pending_estimate = None
+        self.pending_count = 0
+
+    def accepts(self, estimate, accepted_estimate):
+        if (
+            accepted_estimate is None
+            or math.dist(estimate, accepted_estimate) <= self.jump_threshold_m
+        ):
+            self._forget_pending()
+
+            return True
+
+        if (
+            self.pending_estimate is not None
+            and math.dist(estimate, self.pending_estimate) <= self.jump_threshold_m
+        ):
+            self.pending_count += 1
+        else:
+            self.pending_count = 1
+
+        self.pending_estimate = estimate
+
+        if self.pending_count >= self.persistence_count:
+            self._forget_pending()
+
+            return True
+
+        return False
+
+    def _forget_pending(self):
+        self.pending_estimate = None
+        self.pending_count = 0
+
+
 class DetectionMixin:
+    subject_estimate_filter = None
+
     def light_callback(self, msg: Vector3Stamped):
         if not self.light_avoidance_enabled:
             self.light_vector = None
@@ -66,14 +113,19 @@ class DetectionMixin:
 
         try:
             p = msg.point
-            self.target_world = (float(p.x), float(p.y), float(p.z))
-            self.last_target_world = self.target_world
+            estimate = (float(p.x), float(p.y), float(p.z))
         except (AttributeError, TypeError, ValueError) as error:
             self.get_logger().warn(f'target world parse failed: {error}')
             self.target_world = None
             self.last_target_world = None
 
             return
+
+        if not self._subject_estimate_accepted(estimate):
+            return
+
+        self.target_world = estimate
+        self.last_target_world = estimate
 
         if self.arc_center_world is not None and self.active_waypoints is not None:
             # Once the sequence flies an arc, re-anchoring would republish the static anchor
@@ -97,6 +149,24 @@ class DetectionMixin:
             self.get_logger().warn(f'anchor update failed; nulling target world: {error}')
             self.target_world = None
             self.last_target_world = None
+
+    def _subject_estimate_accepted(self, estimate):
+        if self.subject_estimate_filter is None:
+            self.subject_estimate_filter = SubjectEstimateJumpFilter(
+                WaypointParams.SUBJECT_ESTIMATE_JUMP_THRESHOLD_M,
+                WaypointParams.SUBJECT_ESTIMATE_JUMP_PERSISTENCE_COUNT,
+            )
+
+        accepted_estimate = self.target_world or self.last_target_world
+        if self.subject_estimate_filter.accepts(estimate, accepted_estimate):
+            return True
+
+        self.get_logger().debug(
+            f'Holding back a subject estimate {math.dist(estimate, accepted_estimate):.2f} m '
+            f'from the accepted one ({self.subject_estimate_filter.pending_count} in a row)',
+        )
+
+        return False
 
     def _subject_left_arc_before_entry(self):
         if self.framing_active or self.framing_start_idx is None:

@@ -119,6 +119,12 @@ def subject_closing_at(
     )
 
 
+def filming_cue_on(framing_active: bool, baseline_framing_active: bool) -> bool:
+    """Baseline runs hold `framing_active` off and cue filming on their own topic instead."""
+
+    return framing_active or baseline_framing_active
+
+
 def speed_cap_at(position: Vector, cap_rows: Sequence[float]) -> float | None:
     """The cap of the `cap_rows` point (x, y, z, cap) nearest `position`, or None if empty."""
 
@@ -132,6 +138,23 @@ def speed_cap_at(position: Vector, cap_rows: Sequence[float]) -> float | None:
             best_cap = float(cap_rows[index + 3])
 
     return best_cap
+
+
+def approach_speed_cap(
+    distance_to_entry_m: float,
+    filming_speed_mps: float,
+    braking_decel_mps2: float,
+    response_lag_s: float,
+) -> float:
+    """Fastest approach that still slows to the filming cap by the entry: the lag run
+    (v - cap) * `response_lag_s` plus braking (v^2 - cap^2) / (2 * decel) fits the distance."""
+
+    decel_lag = braking_decel_mps2 * response_lag_s
+    distance_m = max(0.0, distance_to_entry_m)
+
+    return -decel_lag + math.sqrt(
+        (decel_lag + filming_speed_mps) ** 2 + 2.0 * braking_decel_mps2 * distance_m,
+    )
 
 
 class FilmingSpeedLimiter:
@@ -151,8 +174,10 @@ class FilmingSpeedLimiter:
         filming: bool,
         subject_closing: bool = False,
         speed_cap_mps: float | None = None,
+        approach_cap_mps: float | None = None,
     ) -> tuple[Vector, Vector]:
-        """The command moved no faster than the filming cap; `speed_cap_mps` only lowers it."""
+        """The command moved no faster than the filming cap, or `approach_cap_mps` before the
+        cue; `speed_cap_mps` only lowers either."""
 
         target_position = tuple(target_position)
         filming_speed_mps = self._max_speed_mps
@@ -163,7 +188,11 @@ class FilmingSpeedLimiter:
         target_velocity = tuple(target_velocity)
         step_s = None if self._last_time_s is None else time_s - self._last_time_s
 
-        if not filming or self._last_position is None:
+        approaching = not filming and approach_cap_mps is not None
+        if approaching:
+            filming_speed_mps = approach_cap_mps
+
+        if not (filming or approaching) or self._last_position is None:
             if step_s is not None and step_s > 0.0 and self._last_position is not None:
                 self._last_step_velocity = tuple(
                     (target - last) / step_s
@@ -173,7 +202,7 @@ class FilmingSpeedLimiter:
             self._last_position = target_position
             self._last_time_s = time_s
 
-            if not filming:
+            if not (filming or approaching):
                 return target_position, target_velocity
 
             return target_position, _scaled_to_length(target_velocity, filming_speed_mps)
