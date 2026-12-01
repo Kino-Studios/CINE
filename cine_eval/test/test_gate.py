@@ -1,6 +1,9 @@
+import numpy as np
 import pytest
+from cine_eval.channels.focus import score_focus
 from cine_eval.channels.result import OK, ChannelResult, unchecked
 from cine_eval.gate import judge
+from cine_eval.record import DRONE_TRUE, FRAMING_ACTIVE, SUBJECT_TRUE, FlightRecord, Stream
 from cine_eval.score import RunScore
 from cine_eval.settings import load_gate_thresholds, load_scoring_settings
 
@@ -50,6 +53,16 @@ def _clearance_without(*keys):
     return _ok(
         'clearance',
         {key: value for key, value in HEALTHY_CLEARANCE.items() if key not in keys},
+    )
+
+
+def _pose_stream(name, time, position):
+    return Stream(
+        name=name,
+        frame_id='map',
+        time=time,
+        receive_time=time.copy(),
+        fields={'position': np.tile(position, (len(time), 1))},
     )
 
 
@@ -224,6 +237,30 @@ def test_filmed_focus_and_motion_are_judged_on_their_values():
 
     assert verdict.label == 'PASS'
     assert verdict.unchecked == ()
+
+
+def test_baseline_run_without_focus_target_is_not_failed_on_focus_held():
+    time = np.arange(0.0, 10.0 + 1e-9, 0.02)
+    streams = {
+        DRONE_TRUE: _pose_stream(DRONE_TRUE, time, [3.0, 0.0, 1.0]),
+        SUBJECT_TRUE: _pose_stream(SUBJECT_TRUE, time, [0.0, 0.0, 1.0]),
+        FRAMING_ACTIVE: Stream(
+            name=FRAMING_ACTIVE,
+            frame_id='map',
+            time=time,
+            receive_time=time.copy(),
+            fields={'active': np.ones(len(time), dtype=bool)},
+        ),
+    }
+    baseline_run = {'focus_target_m': 1.0, 'launch_arguments': {'method': 'baseline'}}
+    record = FlightRecord(streams=streams, metadata={'run': baseline_run})
+    focus = score_focus(record, load_scoring_settings())
+
+    verdict = _judge(_score(focus=focus), {'real_time_factor': 1.0, **baseline_run})
+
+    assert verdict.failures == ()
+    assert verdict.label == 'PASS'
+    assert any(rule.startswith('focus_held: not applicable') for rule in verdict.unchecked)
 
 
 def test_focus_and_motion_without_a_cue_stream_are_unchecked():

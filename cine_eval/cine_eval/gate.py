@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from cine_config.constants import CinematicConstraints
 
+from cine_eval.channels.focus import NOT_APPLICABLE as FOCUS_NOT_APPLICABLE
 from cine_eval.channels.result import OK
 from cine_eval.score import RunScore, validate_statuses
 from cine_eval.settings import GateThresholds
@@ -107,7 +108,11 @@ def judge(score: RunScore, run_metadata: dict, thresholds: GateThresholds) -> Ga
     else:
         focus_failure = None
 
-    record('focus_held', focus_failure, held_share is not None)
+    focus_result = score.channels.get('focus')
+    if focus_result is not None and focus_result.reason == FOCUS_NOT_APPLICABLE:
+        unchecked.append(f'focus_held: {FOCUS_NOT_APPLICABLE}')
+    else:
+        record('focus_held', focus_failure, held_share is not None)
 
     following = summary_of('following')
     jump = None if following is None else following.get('max_setpoint_jump_m')

@@ -12,6 +12,8 @@ BOUNDARY_SLACK_M = 1e-9
 REQUIRED_STREAMS = (DRONE_TRUE, SUBJECT_TRUE, FRAMING_ACTIVE)
 # The field extraction gives every std_msgs/Float32 sample, the anchor distance included.
 ANCHOR_DISTANCE_FIELD = 'value'
+BASELINE_METHOD = 'baseline'
+NOT_APPLICABLE = 'not applicable (the baseline flies no focus target)'
 
 
 def score_focus(record: FlightRecord, settings: ScoringSettings) -> ChannelResult:
@@ -30,6 +32,10 @@ def score_focus(record: FlightRecord, settings: ScoringSettings) -> ChannelResul
     cue = filming_mask(record, clock)
     if not cue.any():
         return _missed_shot(clock, cue, settings)
+
+    # The baseline has no focus control; a missed shot above still counts against it.
+    if _run_method(record) == BASELINE_METHOD:
+        return unchecked(NAME, NOT_APPLICABLE)
 
     target_m, target_source = _target_series(record, clock)
     if target_m is None:
@@ -91,6 +97,10 @@ def _missed_shot(clock: np.ndarray, cue: np.ndarray, settings: ScoringSettings) 
         series={'time': clock, 'filming': cue},
         clock_hz=settings.clock_hz,
     )
+
+
+def _run_method(record: FlightRecord) -> str | None:
+    return record.metadata.get('run', {}).get('launch_arguments', {}).get('method')
 
 
 def _target_series(record: FlightRecord, clock: np.ndarray) -> tuple[np.ndarray | None, str]:

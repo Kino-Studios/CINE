@@ -53,3 +53,43 @@ def test_freshness_with_only_receipt_stamped_streams_is_unchecked():
 
     assert result.status == 'unchecked'
     assert 'detections' in result.reason
+
+
+def _drone_true_taking_off_at(takeoff_s):
+    height_m = np.where(TIME >= takeoff_s, 1.2, 0.0)
+
+    return Stream(
+        name='drone_true',
+        frame_id='map',
+        time=TIME,
+        receive_time=TIME + 0.01,
+        fields={'position': np.column_stack([np.zeros_like(TIME), np.zeros_like(TIME), height_m])},
+    )
+
+
+def _detections_with_delays(delay_s):
+    return Stream(
+        name='detections',
+        frame_id='camera',
+        time=TIME,
+        receive_time=TIME + delay_s,
+        fields={},
+    )
+
+
+def test_detections_delayed_before_takeoff_do_not_count_toward_data_age():
+    delay_s = np.where(TIME < 1.0, 1.5, 0.05)
+    record = _record(_drone_true_taking_off_at(3.0), _detections_with_delays(delay_s))
+
+    result = score_freshness(record, SETTINGS)
+
+    assert result.summary['max_age_s'] == pytest.approx(0.05)
+
+
+def test_a_stale_detection_after_takeoff_still_counts_toward_data_age():
+    delay_s = np.where(np.isclose(TIME, 4.0), 0.9, 0.05)
+    record = _record(_drone_true_taking_off_at(3.0), _detections_with_delays(delay_s))
+
+    result = score_freshness(record, SETTINGS)
+
+    assert result.summary['max_age_s'] == pytest.approx(0.9)

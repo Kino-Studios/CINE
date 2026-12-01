@@ -1,4 +1,5 @@
 import json
+import logging
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -152,7 +153,14 @@ def test_hall_run_scores_the_subject_with_the_sofa_radius_when_only_the_cylinder
     assert hall_clearance < default_clearance - 0.01
 
 
-def test_an_unknown_scenario_is_scored_with_the_default_subject_and_a_warning(tmp_path, caplog):
+def test_an_unknown_scenario_is_scored_with_the_default_subject_and_a_warning(
+    tmp_path,
+    caplog,
+    monkeypatch,
+):
+    # Under a sourced ROS install the launch_testing pytest plugin makes every new logger a
+    # launch.logging.LaunchLogger with propagate=False, so caplog's root handler never sees it.
+    monkeypatch.setattr(logging.getLogger('cine_eval.settings'), 'propagate', True)
     score = score_run(_fixture_with_scenario(tmp_path, 'garage'))
 
     assert score.settings['subject_radius_m'] == 0.28

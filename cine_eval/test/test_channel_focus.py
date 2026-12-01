@@ -200,3 +200,54 @@ def test_focus_without_any_target_is_unchecked():
 
     assert result.status == 'unchecked'
     assert result.reason == 'no focus target: neither anchor stream nor run.json'
+
+
+def _baseline_metadata():
+    return {'run': {'focus_target_m': 1.0, 'launch_arguments': {'method': 'baseline'}}}
+
+
+def test_baseline_run_has_no_focus_target_to_hold():
+    noisy_anchor = _stream(FOCUS_TARGET, [0.0, 4.0, 8.0], value=np.array([2.4, 8.1, 5.0]))
+    record = _record(
+        _drone_at(np.full_like(TIME, 3.0)),
+        _subject(),
+        _cue(100.0),
+        noisy_anchor,
+        metadata=_baseline_metadata(),
+    )
+
+    result = score_focus(record, load_scoring_settings())
+
+    assert result.status == 'unchecked'
+    assert result.reason.startswith('not applicable')
+
+
+def test_baseline_run_whose_filming_never_started_is_still_a_missed_shot():
+    record = _record(
+        _drone_at(np.full_like(TIME, 3.0)),
+        _subject(),
+        _cue(-1.0),
+        metadata=_baseline_metadata(),
+    )
+
+    result = score_focus(record, load_scoring_settings())
+
+    assert result.status == 'ok'
+    assert result.summary['filming_started'] is False
+
+
+def test_focus_held_against_locked_commanded_radius():
+    locked_target = _stream(FOCUS_TARGET, [0.0], value=np.array([1.5]))
+    cue = _stream(FRAMING_ACTIVE, TIME, active=TIME >= 2.0)
+    record = _record(
+        _drone_at(np.full_like(TIME, 1.5)),
+        _subject(),
+        cue,
+        locked_target,
+        metadata={'run': {'focus_target_m': 1.0}},
+    )
+
+    result = score_focus(record, load_scoring_settings())
+
+    assert result.summary['held_share'] == 1.0
+    assert result.summary['target_m'] == pytest.approx(1.5)
