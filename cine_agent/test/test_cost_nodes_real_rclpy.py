@@ -192,6 +192,22 @@ rclpy.shutdown()
 """
 )
 
+# Batch db38: waiting for the 10 Hz tick aged the estimate up to 0.217 s against a 0.200 s
+# freshness limit.
+ESTIMATE_PUBLISHED_WHEN_THE_PAIR_COMPLETES = (
+    TIMED_FRAMES_PRELUDE
+    + """
+send_depth(12.5)
+send_odometry(12.4)
+send_detection(12.5)
+assert published.messages == [], published.messages
+send_odometry(12.55)
+assert len(published.messages) == 1, published.messages
+node.destroy_node()
+rclpy.shutdown()
+"""
+)
+
 NO_ESTIMATE_WHEN_DEPTH_FAR_FROM_DETECTION = (
     TIMED_FRAMES_PRELUDE
     + """
@@ -205,6 +221,26 @@ node.destroy_node()
 rclpy.shutdown()
 """
 )
+
+
+COLOUR_IMAGE_REACHES_THE_SATURATION_FACTOR = """
+import rclpy
+from sensor_msgs.msg import Image
+from cine_agent.cost_functions.cost_functions import CostFunctionCalculatorNode
+
+rclpy.init()
+node = CostFunctionCalculatorNode()
+image_subscription = next(
+    subscription for subscription in node.subscriptions if subscription.topic_name == '/camera/image_raw'
+)
+red = Image(height=2, width=3, encoding='rgb8', step=9, data=bytes([255, 0, 0] * 6))
+image_subscription.callback(red)
+bgr = node.cost_calculator.bgr_image
+assert bgr.shape == (2, 3, 3), bgr.shape
+assert (int(bgr[0, 0, 2]), int(bgr[0, 0, 0])) == (255, 0), bgr[0, 0]
+node.destroy_node()
+rclpy.shutdown()
+"""
 
 
 def _run_against_package_source(script):
@@ -264,7 +300,19 @@ def test_cost_node_does_not_reproject_an_old_detection_on_later_ticks():
     assert result.returncode == 0, result.stderr
 
 
+def test_cost_node_publishes_the_estimate_as_soon_as_its_depth_and_pose_arrive():
+    result = _run_against_package_source(ESTIMATE_PUBLISHED_WHEN_THE_PAIR_COMPLETES)
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_cost_node_publishes_no_estimate_when_depth_is_far_from_detection_time():
     result = _run_against_package_source(NO_ESTIMATE_WHEN_DEPTH_FAR_FROM_DETECTION)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_cost_node_hands_the_camera_colour_image_to_the_saturation_factor():
+    result = _run_against_package_source(COLOUR_IMAGE_REACHES_THE_SATURATION_FACTOR)
 
     assert result.returncode == 0, result.stderr

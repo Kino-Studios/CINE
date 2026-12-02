@@ -76,6 +76,7 @@ class CostFunctionCalculatorNode(Node):
         self.declare_parameter('dimensions_topic', self.params.DIMENSIONS_TOPIC)
         self.declare_parameter('odom_topic', self.params.ODOM_TOPIC)
         self.declare_parameter('light_vector_topic', self.params.LIGHT_VECTOR_TOPIC)
+        self.declare_parameter('image_topic', self.params.IMAGE_TOPIC)
         self.declare_parameter('publish_topic', '/cinematography/costs')
         self.declare_parameter('publish_rate_hz', 10.0)
 
@@ -111,8 +112,17 @@ class CostFunctionCalculatorNode(Node):
                 self._light_cb,
                 10,
             )
+            # The lighting term scales by the saturated share of the camera frame; without
+            # the colour image that share is always 0.
+            self._image_sub = self.create_subscription(
+                Image,
+                str(self.get_parameter('image_topic').value),
+                self._image_cb,
+                10,
+            )
         else:
             self._light_sub = None
+            self._image_sub = None
 
         self._pub = self.create_publisher(CinematographyCosts, publish_topic, 10)
         self._focus_depth_pub = self.create_publisher(Float32, '/cinematography/focus_depth', 10)
@@ -156,14 +166,36 @@ class CostFunctionCalculatorNode(Node):
             depth = bridge.imgmsg_to_cv2(msg, desired_encoding='32FC1')
             self.cost_calculator.update_depth_image(depth)
             self._detection_pairer.add_depth_image(stamp_seconds(msg.header.stamp), depth)
+            self._publish_paired_estimate()
         except CvBridgeError as error:
             self.get_logger().warn(f'depth image conversion failed: {error}')
 
             return
 
+    def _image_cb(self, msg: Image):
+        try:
+            from cv_bridge import CvBridge, CvBridgeError
+        except ImportError:
+            self.get_logger().warn('cv_bridge unavailable; skipping colour image update')
+
+            return
+
+        try:
+            bridge = getattr(self, '_bridge', None)
+            if bridge is None:
+                bridge = CvBridge()
+                self._bridge = bridge
+
+            self.cost_calculator.update_bgr_image(
+                bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8'),
+            )
+        except CvBridgeError as error:
+            self.get_logger().warn(f'colour image conversion failed: {error}')
+
     def _center_cb(self, msg: PolygonStamped):
         self.cost_calculator.update_center_point(msg)
         self._detection_pairer.add_detection(stamp_seconds(msg.header.stamp), msg)
+        self._publish_paired_estimate()
 
     def _bbox_cb(self, msg: PolygonStamped):
         self.cost_calculator.update_bounding_box(msg)
@@ -175,6 +207,15 @@ class CostFunctionCalculatorNode(Node):
     def _odom_cb(self, msg: Odometry):
         self.cost_calculator.update_odometry(msg)
         self._detection_pairer.add_odometry(stamp_seconds(msg.header.stamp), msg)
+        self._publish_paired_estimate()
+
+    def _publish_paired_estimate(self):
+        # Pairing on arrival rather than on the 10 Hz tick keeps up to 0.1 s of waiting out of
+        # the estimate's age. The detector sends a frame's box before its centre, so the box
+        # is already here when the centre completes a pair.
+        paired = self._detection_pairer.take_paired()
+        if paired is not None:
+            self._publish_subject_estimate(paired, str(self.get_parameter('frame_id').value))
 
     def _light_cb(self, msg: Vector3Stamped):
         self.cost_calculator.update_light_vector(msg)
@@ -210,9 +251,7 @@ class CostFunctionCalculatorNode(Node):
         if self.cost_calculator.center_point is None:
             self.cost_calculator.update_target_world(None)
 
-        paired = self._detection_pairer.take_paired()
-        if paired is not None:
-            self._publish_subject_estimate(paired, frame_id)
+        self._publish_paired_estimate()
 
         result = self.cost_calculator.calculate_cost()
         if result is None:

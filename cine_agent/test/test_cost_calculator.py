@@ -353,6 +353,28 @@ def test_subject_box_depth_reads_the_subject_not_the_background_behind_it(mock_n
     assert calculator.get_median_depth_object() == 9.0
 
 
+def _calculator_with_leafy_plant_in_front_of_a_cabinet(mock_node):
+    # Office run 9b28-02: the potted plant's leaves cover under half of its box's middle
+    # third, and the filing cabinet behind them shows through the gaps.
+    calculator = CostCalculator(mock_node)
+    rows, columns = np.indices((360, 640))
+    depth_image = np.where((rows + columns) % 5 < 2, 1.6, 4.1).astype(np.float32)
+    calculator.depth_image = depth_image
+    calculator.bounding_box = SimpleNamespace(
+        polygon=SimpleNamespace(
+            points=[SimpleNamespace(x=300.0, y=150.0), SimpleNamespace(x=360.0, y=210.0)],
+        ),
+    )
+
+    return calculator
+
+
+def test_subject_box_depth_reads_leaves_not_the_cabinet_seen_through_their_gaps(mock_node):
+    calculator = _calculator_with_leafy_plant_in_front_of_a_cabinet(mock_node)
+
+    assert calculator.get_median_depth_object() == pytest.approx(1.6)
+
+
 def test_subject_neighbourhood_depth_reads_the_subject_not_the_background_behind_it(mock_node):
     calculator = _calculator_with_thin_subject_in_front_of_a_hedge(mock_node)
 

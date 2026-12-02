@@ -17,6 +17,8 @@
     "light_distance_bias_m": 0.0,
     "light_distance_gain": 1.0,
     "light_cost_increase_when_close": true,
+    "subject_depth_foreground_percentile": 25,
+    "subject_depth_foreground_band_m": 0.5,
     "roi_size": 40,
     "subject_detection_stale_s": 0.5,
     "framing_vertical_weight": 0.75,

@@ -578,6 +578,16 @@ class CostParams:
     )
     LIGHT_DISTANCE_BIAS_M = config.get('costs', 'cost_function_parameters', 'light_distance_bias_m')
     LIGHT_DISTANCE_GAIN = config.get('costs', 'cost_function_parameters', 'light_distance_gain')
+    SUBJECT_DEPTH_FOREGROUND_PERCENTILE = config.get(
+        'costs',
+        'cost_function_parameters',
+        'subject_depth_foreground_percentile',
+    )
+    SUBJECT_DEPTH_FOREGROUND_BAND_M = config.get(
+        'costs',
+        'cost_function_parameters',
+        'subject_depth_foreground_band_m',
+    )
     LIGHT_COST_INCREASE_WHEN_CLOSE = config.get(
         'costs',
         'cost_function_parameters',

@@ -521,11 +521,11 @@ class CostCalculator:
             return None
 
     def get_median_depth_object(self):
-        """Median depth over the middle third of the subject's box, in width and height.
+        """Median depth of the nearest surface in the middle third of the subject's box.
 
-        A person fills about half of their detection box and the scene behind them fills the
-        rest, so a median over the whole box can land on the background. The middle third is
-        the torso.
+        A subject fills only part of its detection box and the scene behind it fills the
+        rest, so a median over the whole box can land on the background. The middle third
+        drops most of that, and the nearest-surface band drops what shows through gaps.
         """
 
         return self._median_depth_in_box(self.depth_image, self.bounding_box)
@@ -563,9 +563,13 @@ class CostCalculator:
         if len(valid_depths) == 0:
             return None
 
-        median_depth = float(np.median(valid_depths))
+        # Leaves or limbs can cover under half the region, so a plain median can land on the
+        # background seen through their gaps; the subject is the nearest surface there.
+        foreground_limit_m = float(
+            np.percentile(valid_depths, float(CostParams.SUBJECT_DEPTH_FOREGROUND_PERCENTILE)),
+        ) + float(CostParams.SUBJECT_DEPTH_FOREGROUND_BAND_M)
 
-        return median_depth
+        return float(np.median(valid_depths[valid_depths <= foreground_limit_m]))
 
     def get_median_depth_roi(self):
         return self._median_depth_near_subject(
