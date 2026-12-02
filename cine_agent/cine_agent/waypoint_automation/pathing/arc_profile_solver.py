@@ -1,7 +1,9 @@
 """Room-shaped filming arc: a distance from the subject at every angle around it.
 
 The arc is r(psi), sampled every `angle_step_rad` around the subject at the anchors'
-mean elevation angle. Each angle's distance is limited by the subject floor (r_min) and
+reference height, so it flies level while r changes; r is the 3D distance to the subject.
+The reference height is where the anchors' mean elevation angle meets the distance the arc
+would hold without obstacles, so an open room flies the same arc as a constant angle. Each angle's distance is limited by the subject floor (r_min) and
 by walking outward until obstacle clearance drops below `obstacle_floor_m` (r_max). The
 arc covers the longest run of feasible angles, and dynamic programming picks the
 distances that minimise framing, push-in/pull-out, camera turn, wall, unknown-space and
@@ -101,7 +103,7 @@ class ArcProfile:
 
     `angles_rad` are world bearings around the subject, monotonic along the flight;
     `points` are spaced at most `waypoint_spacing_m` apart and `speed_caps_mps` holds
-    the filming speed limit at each point.
+    the filming speed limit at each point. Every point is `height_offset_m` above the centre.
     """
 
     feasible: bool
@@ -114,6 +116,7 @@ class ArcProfile:
     points: numpy.ndarray
     speed_caps_mps: numpy.ndarray
     dense_check_reruns: int
+    height_offset_m: float = math.nan
 
 
 @dataclasses.dataclass(frozen=True)
@@ -121,13 +124,13 @@ class ProfileProblem:
     """One dynamic-programming problem: per-sample costs on a shared radius grid.
 
     `unary_costs[k, n]` is the cost of radius n at sample k (inf where not allowed);
-    `horizontal_scale` is the cosine of the elevation angle.
+    `height_offset_m` is the arc's height above the subject centre.
     """
 
     radius_values_m: numpy.ndarray
     unary_costs: numpy.ndarray
     angle_step_rad: float
-    horizontal_scale: float
+    height_offset_m: float
     settings: ArcProfileSettings
 
 
@@ -146,10 +149,16 @@ def build_clearance_field(obstacle_points, subject_center, settings):
     )
 
 
+def _horizontal_radii(radii_m, height_offset_m):
+    return numpy.sqrt(numpy.maximum(numpy.square(radii_m) - height_offset_m**2, 0.0))
+
+
 def _segment_seconds(problem, radius_from, radius_to):
     mean_radius = 0.5 * (radius_from + radius_to)
-    sideways_m = mean_radius * problem.horizontal_scale * problem.angle_step_rad
-    length_m = numpy.hypot(radius_to - radius_from, sideways_m)
+    horizontal_from = _horizontal_radii(radius_from, problem.height_offset_m)
+    horizontal_to = _horizontal_radii(radius_to, problem.height_offset_m)
+    sideways_m = 0.5 * (horizontal_from + horizontal_to) * problem.angle_step_rad
+    length_m = numpy.hypot(horizontal_to - horizontal_from, sideways_m)
 
     return length_m / problem.settings.filming_speed_mps(mean_radius)
 
@@ -233,15 +242,15 @@ def _subject_clearance_m(points, subject_center, settings):
     return numpy.hypot(outside_radius_m, above_head_m) - settings.airframe_radius_m
 
 
-def _directions(angles_rad, elevation_rad):
-    horizontal = math.cos(elevation_rad)
+def _arc_points(center, angles_rad, radii_m, height_offset_m):
+    horizontal = _horizontal_radii(radii_m, height_offset_m)
 
-    return numpy.stack(
-        [
+    return center + numpy.stack(
+        numpy.broadcast_arrays(
             horizontal * numpy.cos(angles_rad),
             horizontal * numpy.sin(angles_rad),
-            numpy.full_like(angles_rad, math.sin(elevation_rad)),
-        ],
+            height_offset_m,
+        ),
         axis=-1,
     )
 
@@ -382,14 +391,39 @@ def _infeasible(reason, reruns=0):
     )
 
 
-def _allowed_radii(center, elevation_rad, settings):
-    """The 0.05 m radius grid from the subject floor (r_min) up to the cap."""
+def _reference_height(center, elevation_rad, settings):
+    """Height of the obstacle-free arc at max(desired distance, subject floor) at elevation_rad."""
 
     radius_grid = settings.radius_step_m * numpy.arange(
         1,
         math.floor(settings.radius_cap_m / settings.radius_step_m + FLOAT_TOLERANCE) + 1,
     )
-    grid_points = center + radius_grid[:, None] * _directions(numpy.array([0.0]), elevation_rad)
+    along_ray = numpy.stack(
+        [
+            radius_grid * math.cos(elevation_rad),
+            numpy.zeros_like(radius_grid),
+            radius_grid * math.sin(elevation_rad),
+        ],
+        axis=-1,
+    )
+    too_close = _too_close_to_subject(center + along_ray, center, settings)
+    if too_close[-1]:
+        floor_m = settings.radius_cap_m
+    else:
+        floor_m = radius_grid[too_close.nonzero()[0].max() + 1] if too_close.any() else 0.0
+
+    return max(settings.desired_distance_m, floor_m) * math.sin(elevation_rad)
+
+
+def _allowed_radii(center, height_offset_m, settings):
+    """The 0.05 m grid from the subject floor up to the cap, longer than the height offset."""
+
+    radius_grid = settings.radius_step_m * numpy.arange(
+        1,
+        math.floor(settings.radius_cap_m / settings.radius_step_m + FLOAT_TOLERANCE) + 1,
+    )
+    radius_grid = radius_grid[radius_grid > abs(height_offset_m) + FLOAT_TOLERANCE]
+    grid_points = _arc_points(center, 0.0, radius_grid, height_offset_m)
     too_close = _too_close_to_subject(grid_points, center, settings)
 
     return radius_grid[too_close.nonzero()[0].max() + 1 :] if too_close.any() else radius_grid
@@ -401,13 +435,13 @@ def _too_close_to_subject(points, center, settings):
     return clearance_m < settings.subject_clearance_m - FLOAT_TOLERANCE
 
 
-def _fine_samples(angles_rad, radii_m, elevation_rad, settings):
+def _fine_samples(angles_rad, radii_m, height_offset_m, settings):
     """Linear r(psi) between samples, cut so no step exceeds `dense_check_step_m`."""
 
-    mean_radii = 0.5 * (radii_m[:-1] + radii_m[1:])
+    horizontal = _horizontal_radii(radii_m, height_offset_m)
     segment_lengths = numpy.hypot(
-        numpy.diff(radii_m),
-        mean_radii * math.cos(elevation_rad) * numpy.abs(numpy.diff(angles_rad)),
+        numpy.diff(horizontal),
+        0.5 * (horizontal[:-1] + horizontal[1:]) * numpy.abs(numpy.diff(angles_rad)),
     )
     cuts = max(1, math.ceil(segment_lengths.max() / settings.dense_check_step_m))
     fractions = numpy.arange(cuts) / cuts
@@ -445,7 +479,7 @@ def _segment_samples(points, step_m):
     return numpy.concatenate((samples.reshape(-1, 3), points[-1:])), cuts
 
 
-def _flyable_points(clearance_field, center, elevation_rad, fine_samples, settings):
+def _flyable_points(clearance_field, center, height_offset_m, fine_samples, settings):
     """Evenly spaced points whose straight segments clear both hard floors."""
 
     fine_angles, fine_radii, fine_points = fine_samples
@@ -458,7 +492,7 @@ def _flyable_points(clearance_field, center, elevation_rad, fine_samples, settin
         targets = numpy.linspace(0.0, arc_lengths[-1], point_count)
         angles = numpy.interp(targets, arc_lengths, fine_angles)
         radii = numpy.interp(targets, arc_lengths, fine_radii)
-        points = center + radii[:, None] * _directions(angles, elevation_rad)
+        points = _arc_points(center, angles, radii, height_offset_m)
         samples, cuts = _segment_samples(points, settings.dense_check_step_m)
         failing = _failing_index(clearance_field, samples, center, settings)
         if failing is None:
@@ -493,10 +527,17 @@ def solve_arc_profile(
         return _infeasible('the anchors share a bearing around the subject')
 
     direction = math.copysign(1.0, turn)
-    elevation_rad = 0.5 * sum(
-        math.atan2(offset[2], math.hypot(offset[0], offset[1]))
-        for offset in (entry_offset, exit_offset)
-    )
+
+    if previous_profile is not None and previous_profile.feasible:
+        # A replan keeps the flown height, so a tail joins the committed points level.
+        height_offset_m = previous_profile.height_offset_m
+    else:
+        elevation_rad = 0.5 * sum(
+            math.atan2(offset[2], math.hypot(offset[0], offset[1]))
+            for offset in (entry_offset, exit_offset)
+        )
+        height_offset_m = _reference_height(center, elevation_rad, settings)
+
     step = settings.angle_step_rad
     ring_count = round(2.0 * math.pi / step)
     requested_steps = max(1, round(abs(turn) / step))
@@ -505,13 +546,19 @@ def solve_arc_profile(
     def ring_angles(positions):
         return midpoint + direction * (positions - ring_count // 2) * step
 
-    radii = _allowed_radii(center, elevation_rad, settings)
+    radii = _allowed_radii(center, height_offset_m, settings)
     if not len(radii):
         return _infeasible('the subject floor lies beyond the radius cap')
 
     angles = ring_angles(numpy.arange(ring_count))
-    cell_points = center + radii[None, :, None] * _directions(angles, elevation_rad)[:, None, :]
-    lower_bounds, reach = _trace_reach(clearance_field, cell_points, radii, settings)
+    cell_points = _arc_points(center, angles[:, None], radii[None, :], height_offset_m)
+    # Cells on one bearing lie their horizontal-radius gap apart, so bounds use those radii.
+    lower_bounds, reach = _trace_reach(
+        clearance_field,
+        cell_points,
+        _horizontal_radii(radii, height_offset_m),
+        settings,
+    )
     unary = _unary_costs(
         clearance_field,
         cell_points,
@@ -534,7 +581,7 @@ def solve_arc_profile(
             radii,
             unary[positions % ring_count],
             step,
-            math.cos(elevation_rad),
+            height_offset_m,
             settings,
         )
         profile_radii = radii[solve_profile(problem)]
@@ -543,16 +590,16 @@ def solve_arc_profile(
         fine_angles, fine_radii, cuts = _fine_samples(
             profile_angles,
             profile_radii,
-            elevation_rad,
+            height_offset_m,
             settings,
         )
-        fine_points = center + fine_radii[:, None] * _directions(fine_angles, elevation_rad)
+        fine_points = _arc_points(center, fine_angles, fine_radii, height_offset_m)
         failing = _failing_index(clearance_field, fine_points, center, settings)
         if failing is None:
             point_radii, points, failing_angle = _flyable_points(
                 clearance_field,
                 center,
-                elevation_rad,
+                height_offset_m,
                 (fine_angles, fine_radii, fine_points),
                 settings,
             )
@@ -581,4 +628,5 @@ def solve_arc_profile(
         points=points,
         speed_caps_mps=settings.filming_speed_mps(point_radii),
         dense_check_reruns=rerun,
+        height_offset_m=height_offset_m,
     )

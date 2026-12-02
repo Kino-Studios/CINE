@@ -55,6 +55,7 @@ class SubjectEstimateJumpFilter:
 
 class DetectionMixin:
     subject_estimate_filter = None
+    late_estimate_rebuild_tried = False
 
     def light_callback(self, msg: Vector3Stamped):
         if not self.light_avoidance_enabled:
@@ -143,6 +144,8 @@ class DetectionMixin:
 
             return
 
+        previous_anchor_pair = (self.anchor_start_idx, self.anchor_end_idx)
+
         try:
             self._set_anchors(target_world=self.target_world)
         except (AttributeError, TypeError, ValueError, IndexError) as error:
@@ -150,7 +153,52 @@ class DetectionMixin:
             self.target_world = None
             self.last_target_world = None
 
+            return
+
+        anchor_pair_moved = (self.anchor_start_idx, self.anchor_end_idx) != previous_anchor_pair
+        if anchor_pair_moved and self._baseline_window_still_ahead():
+            # The baseline's route is built once, often before the first estimate (pilot a606:
+            # living-room seeds 100 and 102 never filmed), so its window follows the anchors here.
+            self._update_framing_indices()
+
+        if self._late_estimate_can_rebuild_static_route():
+            # The subject wait gives up on the static route for good, so without this an
+            # estimate seconds later never films (campaign e7a4-12: chair seen 2 s after).
+            self.late_estimate_rebuild_tried = True
+            self.get_logger().info('Subject estimate arrived after the wait; rebuilding the route')
+            self.use_dynamic_waypoints = True
+            self.dynamic_waypoints = None
+            self._rebuild_active_with_detection()
+
+    def _late_estimate_can_rebuild_static_route(self):
+        if self.baseline_mode or self.late_estimate_rebuild_tried:
+            return False
+
+        if not getattr(self, 'subject_wait_timed_out', False):
+            return False
+
+        return self.active_waypoints is not None and not self.use_dynamic_waypoints
+
+    def _baseline_window_still_ahead(self):
+        if not self.baseline_mode or self.active_waypoints is None:
+            return False
+
+        if self.baseline_framing_active:
+            return False
+
+        return self.framing_start_idx is None or self.current_target_index < self.framing_start_idx
+
     def _subject_estimate_accepted(self, estimate):
+        if (
+            self.framing_active
+            and self.arc_center_world is not None
+            and math.dist(estimate, self.arc_center_world) > ARC_REBUILD_DISTANCE_M
+        ):
+            # The arc cannot be rebuilt mid-shot, so an estimate this far from its centre is
+            # another object the detector's single box moved to (batch 316f: a side table for
+            # 1.1 s), however long it persists; following it racks the lens off the subject.
+            return False
+
         if self.subject_estimate_filter is None:
             self.subject_estimate_filter = SubjectEstimateJumpFilter(
                 WaypointParams.SUBJECT_ESTIMATE_JUMP_THRESHOLD_M,

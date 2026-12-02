@@ -136,6 +136,10 @@ class RouteNode(
         self.waypoint_radius_m = 0.5
         self.min_goal_distance_m = 0.5
         self.arc_center_world = None
+        self.framing_active = False
+        self.baseline_framing_active = False
+        self.anchor_start_idx = None
+        self.anchor_end_idx = None
         self._last_published_target_stamp = None
         self.anchored_estimates = []
 
@@ -206,6 +210,47 @@ def test_baseline_route_goal_inside_the_subject_floor_is_sent_as_written():
     node._reset_and_prefill_queue()
 
     assert _sent_goals(node)[0] == pytest.approx(GOAL_INSIDE_FLOOR)
+
+
+class BaselineAnchorNode(RouteNode):
+    """Anchors the first and last route waypoints, as the static pair does for this route."""
+
+    def __init__(self):
+        super().__init__()
+        self.baseline_mode = True
+        self.target_world = None
+        self.last_target_world = None
+        self.current_target_index = 0
+        self.anchors_set = False
+        self.anchor_start_world = None
+        self.anchor_end_world = None
+
+    def _set_anchors(self, target_world=None, **kwargs):
+        self.anchored_estimates.append(target_world)
+        self.anchor_start_world = ROUTE_THROUGH_SUBJECT[0]
+        self.anchor_end_world = ROUTE_THROUGH_SUBJECT[2]
+        self.anchor_start_idx = 0
+        self.anchor_end_idx = 2
+        self.anchors_set = True
+
+
+def test_baseline_window_is_set_by_a_subject_estimate_that_arrives_after_the_route():
+    node = BaselineAnchorNode()
+
+    node.target_world_callback(_subject_estimate(SUBJECT))
+
+    assert (node.framing_start_idx, node.framing_end_idx) == (0, 2)
+
+
+def test_baseline_window_is_not_moved_while_the_baseline_films():
+    node = BaselineAnchorNode()
+    node.baseline_framing_active = True
+    node.framing_start_idx = 1
+    node.framing_end_idx = 2
+
+    node.target_world_callback(_subject_estimate(SUBJECT))
+
+    assert (node.framing_start_idx, node.framing_end_idx) == (1, 2)
 
 
 def test_route_goal_is_sent_as_written_without_a_subject_estimate():
@@ -305,3 +350,27 @@ def test_subject_estimate_jump_interrupted_by_the_real_subject_starts_counting_a
     _send_estimates(node, FALSE_OBJECT, WaypointParams.SUBJECT_ESTIMATE_JUMP_PERSISTENCE_COUNT - 1)
 
     assert node.target_world == SUBJECT
+
+
+def test_object_beside_the_subject_never_replaces_it_while_the_arc_is_filmed():
+    # Batch 316f: the detector's one box moved to a side table 1.2 m behind the subject for
+    # 1.1 s of the shot; after five estimates it was believed, and the lens racked to the table.
+    node = RouteNode()
+    node.arc_center_world = SUBJECT
+    node.framing_active = True
+    side_table = (2.9, 2.8, 0.4)
+
+    _send_estimates(node, side_table, 4 * WaypointParams.SUBJECT_ESTIMATE_JUMP_PERSISTENCE_COUNT)
+
+    assert node.target_world == SUBJECT
+
+
+def test_estimate_settling_near_the_arc_centre_is_still_followed_while_filming():
+    node = RouteNode()
+    node.arc_center_world = SUBJECT
+    node.framing_active = True
+    closer_reading = (2.3, 2.1, 0.5)
+
+    node.target_world_callback(_subject_estimate(closer_reading))
+
+    assert node.target_world == pytest.approx(closer_reading)

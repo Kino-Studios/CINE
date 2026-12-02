@@ -374,6 +374,20 @@ def test_every_candidate_arc_point_lies_at_its_radius_from_the_subject(radius):
         assert point[2] > SUBJECT[2]
 
 
+@pytest.mark.parametrize('radius', [1.0, 1.5, 2.0])
+def test_candidate_arc_height_stays_between_its_end_heights(radius):
+    # A great circle between two points bulges upward mid-arc (living room, 1.30 m anchors
+    # flew up to 1.84 m), and the planner turns each bulge into vertical jerk.
+    node = ArcPlanningNode()
+
+    arc = node._build_candidate_arc(ANCHOR_START, ANCHOR_END, SUBJECT, radius)
+
+    assert len(arc) >= 3
+    end_heights = (arc[0][2], arc[-1][2])
+    assert max(point[2] for point in arc) <= max(end_heights) + 1e-6
+    assert min(point[2] for point in arc) >= min(end_heights) - 1e-6
+
+
 def test_cheapest_candidate_is_kept_and_logged():
     node = ArcPlanningNode()
     node.target_world = SUBJECT
@@ -482,6 +496,38 @@ def test_fallback_rebuild_during_filming_keeps_the_published_focus_target():
     node.generate_cinematographic_waypoints()
 
     assert node.anchor_distance_pub.messages[-1].data == pytest.approx(target_before_filming)
+
+
+def test_focus_target_while_filming_is_the_live_distance_to_the_subject_estimate():
+    node = _node_flying_towards_the_arc()
+    node.framing_active = True
+    node.current_pos = (0.0, 8.0, 1.0)
+    node.target_world = (0.0, 10.45, 1.0)
+
+    node._publish_tracked_focus_distance()
+
+    assert node.anchor_distance_pub.messages[-1].data == pytest.approx(2.45)
+
+
+def test_focus_target_before_filming_is_not_the_live_distance():
+    node = _node_flying_towards_the_arc()
+    published_before = len(node.anchor_distance_pub.messages)
+    node.current_pos = (0.0, 8.0, 1.0)
+
+    node._publish_tracked_focus_distance()
+
+    assert len(node.anchor_distance_pub.messages) == published_before
+
+
+def test_baseline_publishes_no_live_focus_target_while_filming():
+    node = _node_flying_towards_the_arc()
+    node.framing_active = True
+    node.baseline_mode = True
+    published_before = len(node.anchor_distance_pub.messages)
+
+    node._publish_tracked_focus_distance()
+
+    assert len(node.anchor_distance_pub.messages) == published_before
 
 
 def test_baseline_publishes_no_focus_target_on_a_subject_estimate():
@@ -840,6 +886,18 @@ def test_arc_exit_is_reached_within_the_planner_goal_radius_whatever_the_spacing
     node.framing_start_idx = 1
     node.framing_end_idx = 2
     node.current_target_index = 2
+
+    assert node._current_distance_threshold() == pytest.approx(0.3)
+
+
+def test_arc_entry_is_reached_within_the_planner_goal_radius_whatever_the_spacing():
+    # Batch db38 office: reaching the entry from 0.9 of the spacing cued filming with the drone
+    # 0.48 m off the focus radius.
+    node = RouteFlyingNode()
+    node.active_waypoints = [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 6.0, 0.0), (0.0, 7.0, 0.0)]
+    node.framing_start_idx = 1
+    node.framing_end_idx = 3
+    node.current_target_index = 1
 
     assert node._current_distance_threshold() == pytest.approx(0.3)
 

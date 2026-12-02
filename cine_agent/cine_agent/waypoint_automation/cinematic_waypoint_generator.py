@@ -714,6 +714,7 @@ class CinematicWaypointGenerator(
         self._record_camera_view()
 
         self.velocity_settled = velocity_mag < self.VELOCITY_THRESHOLD
+        self._publish_tracked_focus_distance()
 
         try:
             self.cost_calculator.update_odometry(msg)

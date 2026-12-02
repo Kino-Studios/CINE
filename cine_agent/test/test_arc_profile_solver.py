@@ -85,6 +85,50 @@ def solve_beside_west_wall():
     )
 
 
+def test_the_arc_flies_level_at_the_anchors_height_while_the_distance_changes():
+    raised_entry = anchor_at(0.0, distance_m=1.5) + numpy.array([0.0, 0.0, 0.6])
+    raised_exit = anchor_at(170.0, distance_m=1.5) + numpy.array([0.0, 0.0, 0.6])
+    result = solve_arc_profile(
+        west_wall_field(),
+        SUBJECT_CENTER,
+        raised_entry,
+        raised_exit,
+        dataclasses.replace(SETTINGS, desired_distance_m=1.5),
+        map_fully_known=True,
+    )
+
+    assert result.radii_m.max() - result.radii_m.min() > 0.2
+    # 0.957 m is where the anchors' elevation angle meets the desired 1.5 m distance.
+    numpy.testing.assert_allclose(result.points[:, 2], 0.957086, atol=1e-6)
+
+
+def test_a_replan_keeps_the_previous_arcs_height():
+    raised_entry = anchor_at(0.0, distance_m=1.5) + numpy.array([0.0, 0.0, 0.6])
+    raised_exit = anchor_at(170.0, distance_m=1.5) + numpy.array([0.0, 0.0, 0.6])
+    settings = dataclasses.replace(SETTINGS, desired_distance_m=1.5)
+    previous = solve_arc_profile(
+        west_wall_field(),
+        SUBJECT_CENTER,
+        raised_entry,
+        raised_exit,
+        settings,
+        map_fully_known=True,
+    )
+    lowered_exit = raised_exit - numpy.array([0.0, 0.0, 0.5])
+
+    result = solve_arc_profile(
+        west_wall_field(),
+        SUBJECT_CENTER,
+        previous.points[3],
+        lowered_exit,
+        settings,
+        previous_profile=previous,
+        map_fully_known=True,
+    )
+
+    numpy.testing.assert_allclose(result.points[:, 2], 0.957086, atol=1e-6)
+
+
 def test_without_obstacles_the_profile_holds_the_desired_distance():
     result = solve_arc_profile(
         empty_field(),
@@ -235,7 +279,7 @@ def small_problem():
         radius_values_m=numpy.array([0.8, 0.9, 1.0, 1.1]),
         unary_costs=unary,
         angle_step_rad=math.radians(5.0),
-        horizontal_scale=1.0,
+        height_offset_m=0.0,
         settings=SETTINGS,
     )
 

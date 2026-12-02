@@ -286,6 +286,23 @@ class PathBuilderMixin:
 
             return [self._clamp_waypoint_to_bounds(candidate)]
 
+        level_directions = self._level_arc_directions(v0n, v1n, desired, spacing)
+        if level_directions is not None:
+            arc_pts = []
+
+            for direction in level_directions:
+                candidate = (
+                    tx + direction[0] * desired,
+                    ty + direction[1] * desired,
+                    tz + direction[2] * desired,
+                )
+                candidate = self._clamp_waypoint_to_bounds(candidate)
+                candidate = _project_to_sphere(candidate)
+                candidate = self._clamp_waypoint_to_bounds(candidate)
+                arc_pts.append(candidate)
+
+            return arc_pts
+
         sin_theta = math.sin(theta)
         arc_pts = []
 
@@ -303,6 +320,44 @@ class PathBuilderMixin:
             arc_pts.append(candidate)
 
         return arc_pts
+
+    @staticmethod
+    def _level_arc_directions(start_direction, end_direction, radius, spacing):
+        """Unit directions from the subject that sweep the bearing at a steady rate.
+
+        Height above the subject moves linearly from end to end, so level anchors give a level
+        arc; a great circle between them would bulge upward mid-arc. Returns None when either
+        end sits straight above or below the subject, where the bearing is undefined.
+        """
+
+        start_horizontal = math.hypot(start_direction[0], start_direction[1])
+        end_horizontal = math.hypot(end_direction[0], end_direction[1])
+        if start_horizontal < 1e-3 or end_horizontal < 1e-3:
+            return None
+
+        start_bearing = math.atan2(start_direction[1], start_direction[0])
+        end_bearing = math.atan2(end_direction[1], end_direction[0])
+        bearing_change = math.remainder(end_bearing - start_bearing, 2.0 * math.pi)
+        start_height = start_direction[2]
+        end_height = end_direction[2]
+        mean_horizontal = 0.5 * (start_horizontal + end_horizontal)
+        arc_length = math.hypot(
+            abs(bearing_change) * mean_horizontal * radius,
+            (end_height - start_height) * radius,
+        )
+        point_count = max(7, int(math.ceil(arc_length / spacing)) + 1)
+        directions = []
+
+        for index in range(point_count):
+            fraction = index / (point_count - 1)
+            height = start_height + fraction * (end_height - start_height)
+            horizontal = math.sqrt(max(0.0, 1.0 - height * height))
+            bearing = start_bearing + fraction * bearing_change
+            directions.append(
+                (horizontal * math.cos(bearing), horizontal * math.sin(bearing), height),
+            )
+
+        return directions
 
     def _score_arc_points(self, arc_pts, target_world):
         if target_world is None or self.cost_calculator is None:

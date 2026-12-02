@@ -220,6 +220,22 @@ assert any('subject estimate' in message for message in warnings), warnings
 shut_down(node, probe, executor)
 """
 
+LATE_ESTIMATE_REBUILDS_ROUTE_AROUND_SUBJECT = """
+node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('subject_wait_timeout_s', '0.5')])
+goals = collect(probe, Path, node.route_topic)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: len(goals) > 0, 10), 'no goal after the wait timed out'
+assert node.dynamic_waypoints is None
+subject_pub = publisher_for(probe, PointStamped, SUBJECT_TOPIC, executor)
+subject_pub.publish(subject_at(*SUBJECT_BESIDE_ROUTE_MIDDLE))
+assert spin_until(executor, lambda: node.dynamic_waypoints is not None, 5), (
+    'a late estimate never rebuilt the static route around the subject'
+)
+assert node.use_dynamic_waypoints
+shut_down(node, probe, executor)
+"""
+
 FOUR_POINT_MISSION_AROUND_SUBJECT = """
 node, probe, executor = start(MISSION_PARAMETERS)
 goals = collect(probe, Path, node.route_topic)
@@ -272,6 +288,35 @@ ADAPTER_LEARNS_BASELINE_FILMING_ENTRY = """
 from cine_agent.setpoint_sender.planner_setpoint_adapter import PlannerSetpointAdapter
 
 node, probe, executor = start(LONG_ROUTE_PARAMETERS + [('baseline_mode', 'true')])
+adapter = PlannerSetpointAdapter()
+executor.add_node(adapter)
+odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
+odometry_pub.publish(odometry_at(0.0, 0.0, 0.0))
+assert spin_until(executor, lambda: node.start_pos is not None, 5)
+subject_pub = publisher_for(probe, PointStamped, SUBJECT_TOPIC, executor)
+subject_pub.publish(subject_at(*SUBJECT_BESIDE_ROUTE_MIDDLE))
+assert spin_until(executor, lambda: node.framing_start_idx is not None, 10), (
+    'no filming window',
+    node.anchors_set,
+    node.anchor_start_world,
+    node.anchor_end_world,
+    len(node.active_waypoints or []),
+)
+entry = node._waypoint_goal_world(node.framing_start_idx)
+assert spin_until(executor, lambda: adapter._filming_entry is not None, 3), 'no entry received'
+assert max(abs(a - b) for a, b in zip(adapter._filming_entry, entry)) < 1e-6, (
+    adapter._filming_entry,
+    entry,
+)
+executor.remove_node(adapter)
+adapter.destroy_node()
+shut_down(node, probe, executor)
+"""
+
+ADAPTER_LEARNS_CINE_FILMING_ENTRY = """
+from cine_agent.setpoint_sender.planner_setpoint_adapter import PlannerSetpointAdapter
+
+node, probe, executor = start(LONG_ROUTE_PARAMETERS)
 adapter = PlannerSetpointAdapter()
 executor.add_node(adapter)
 odometry_pub = publisher_for(probe, Odometry, node.odom_topic, executor)
@@ -435,6 +480,10 @@ def test_generator_logs_and_flies_static_route_after_subject_wait_timeout(tmp_pa
     _assert_passes(FLY_STATIC_ROUTE_AFTER_TIMEOUT, tmp_path)
 
 
+def test_late_estimate_after_subject_wait_timeout_rebuilds_route_around_subject(tmp_path):
+    _assert_passes(LATE_ESTIMATE_REBUILDS_ROUTE_AROUND_SUBJECT, tmp_path)
+
+
 def test_file_waypoints_are_unchanged_when_drone_starts_at_origin(tmp_path):
     _assert_passes(FILE_WAYPOINTS_AT_ORIGIN, tmp_path)
 
@@ -461,6 +510,10 @@ def test_generator_tracks_where_the_planner_is_commanding_the_drone(tmp_path):
 
 def test_adapter_learns_where_the_baseline_filming_window_starts(tmp_path):
     _assert_passes(ADAPTER_LEARNS_BASELINE_FILMING_ENTRY, tmp_path)
+
+
+def test_adapter_learns_where_the_cine_filming_window_starts(tmp_path):
+    _assert_passes(ADAPTER_LEARNS_CINE_FILMING_ENTRY, tmp_path)
 
 
 def test_stalled_drone_gets_its_route_again_then_moves_to_the_next_goal(tmp_path):

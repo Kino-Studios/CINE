@@ -323,8 +323,8 @@ class AnchorMixin:
 
         published_m = getattr(self, 'published_focus_distance', None)
         if self.framing_active and published_m is not None:
-            # The shot is scored against the radius filming started at; a rebuild mid-shot
-            # (a fallback arc, a re-planned room arc) does not move the drone off it.
+            # While filming the lens follows the subject (_publish_tracked_focus_distance), so a
+            # rebuild mid-shot (a fallback arc, a re-planned room arc) does not publish its radius.
             if abs(float(distance_m) - published_m) > 1e-6:
                 self.get_logger().info(
                     f'Focus target locked at {published_m:.3f} m while filming; '
@@ -337,6 +337,30 @@ class AnchorMixin:
             f'Publishing focus target distance: {float(distance_m):.3f} m '
             f'(source={self.anchor_source} start={self.anchor_start_idx} end={self.anchor_end_idx})',
         )
+        msg = Float32()
+        msg.data = float(distance_m)
+        self.anchor_distance_pub.publish(msg)
+        self.published_focus_distance = float(distance_m)
+
+    def _publish_tracked_focus_distance(self):
+        """While filming, publishes the drone's live distance to the subject estimate.
+
+        The arc is centred on the estimate taken before entry, which reads short at long
+        range (batch day4: 0.34-0.51 m); up close the estimate is accurate, and the lens
+        follows it rather than the arc's radius, as a focus puller would.
+        """
+
+        if not self.framing_active or self.anchor_distance_pub is None or self.baseline_mode:
+            return
+
+        subject = self.target_world or self.last_target_world
+        if subject is None or self.current_pos is None:
+            return
+
+        distance_m = math.dist(self.current_pos, subject)
+        if not math.isfinite(distance_m) or distance_m <= 0.0:
+            return
+
         msg = Float32()
         msg.data = float(distance_m)
         self.anchor_distance_pub.publish(msg)

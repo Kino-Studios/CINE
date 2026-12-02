@@ -460,8 +460,9 @@ class WaypointSequencerMixin:
                 float(self.arc_waypoint_spacing_m) if self.arc_waypoint_spacing_m > 0.0 else radius
             )
 
-            if self.current_target_index == self.framing_end_idx:
-                # Leaving the arc early would end filming a spacing short of its last point.
+            if self.current_target_index in (self.framing_start_idx, self.framing_end_idx):
+                # Reaching the entry cues filming, so reaching it early would start the shot off
+                # the focus radius; leaving the exit early would end it a spacing short.
                 return self.ARC_REACH_FLOOR_M
 
             spacing = min(spacing, self._spacing_from_previous_waypoint())
@@ -527,8 +528,22 @@ class WaypointSequencerMixin:
     def _waypoint_goal_world(self, index):
         """Where waypoint `index` is sent and counted reached: out of the subject's floor and
         clear of mapped obstacles by the guard's margin.
+
+        A carrot route keeps the goals it was laid through, so the drone flying its path meets
+        the waypoint it is counted against; pushed again against a newer map, the two parted.
         """
 
+        carrot_goals = getattr(self, 'carrot_waypoint_goals', None)
+        if (
+            carrot_goals is not None
+            and self.carrot_goals_waypoints is self.active_waypoints
+            and self._flies_carrot_route()
+        ):
+            return carrot_goals[index]
+
+        return self._fresh_waypoint_goal_world(index)
+
+    def _fresh_waypoint_goal_world(self, index):
         return self._goal_to_send(self._rel_to_world(self.active_waypoints[index]))
 
     def _goal_to_send(self, goal_world):
@@ -656,8 +671,8 @@ class WaypointSequencerMixin:
         self.baseline_framing_active = active
 
     def _publish_filming_entry(self):
-        """Where the baseline's filming window starts, so the setpoint adapter can slow the
-        drone before the cue rather than braking hard after it. Sent again only when it moves.
+        """Where the filming window starts, so the setpoint adapter can slow the drone and turn
+        the camera before the cue rather than after it. Sent again only when it moves.
         """
 
         if self.framing_start_idx is None:
@@ -675,8 +690,9 @@ class WaypointSequencerMixin:
         self.filming_entry_sent = entry
 
     def _publish_framing_states(self, framing_active):
+        self._publish_filming_entry()
+
         if self.baseline_mode:
-            self._publish_filming_entry()
             self._publish_framing_active(False)
             self._publish_baseline_framing_active(framing_active)
         else:
@@ -737,6 +753,8 @@ class WaypointSequencerMixin:
         self.carrot_planner_progress_m = 0.0
         self.carrot_published_arc_length_m = None
         self.carrot_goal = None
+        self.carrot_waypoint_goals = None
+        self.carrot_goals_waypoints = None
         self.planner_reference_pos = None
 
     def _flies_carrot_route(self):
@@ -746,8 +764,10 @@ class WaypointSequencerMixin:
         """Lays the smooth path through every waypoint and finds the drone's place on it."""
 
         waypoint_goals = [
-            self._waypoint_goal_world(index) for index in range(len(self.active_waypoints))
+            self._fresh_waypoint_goal_world(index) for index in range(len(self.active_waypoints))
         ]
+        self.carrot_waypoint_goals = waypoint_goals
+        self.carrot_goals_waypoints = self.active_waypoints
         # Before waypoint 0 is reached the drone flies from where it is, as the window did.
         starts_at_drone = self.current_target_index == 0
         path_points = [self.current_pos, *waypoint_goals] if starts_at_drone else waypoint_goals
@@ -823,6 +843,36 @@ class WaypointSequencerMixin:
         self.carrot_published_arc_length_m = carrot_m
         self.sent_waypoints_history.append(carrot_world)
         self._publish_carrot_route()
+
+    def _passed_on_the_carrot_path(self, index, threshold_m):
+        """Whether the drone, within `threshold_m` of the carrot path, is already past waypoint
+        `index` along it. The carrot waits a lookahead past the next waypoint not yet reached,
+        so a drone holding there on the path, past it, would otherwise wait until skipped.
+        """
+
+        if (
+            not self._flies_carrot_route()
+            or self.carrot_path is None
+            or self.carrot_goals_waypoints is not self.active_waypoints
+        ):
+            return False
+
+        progress_m = project_progress(
+            self.carrot_path,
+            self.current_pos,
+            self.carrot_progress_m,
+            float(WaypointParams.CARROT_PROGRESS_WINDOW_M),
+        )
+        off_path_m = math.dist(self.current_pos, point_at_arc_length(self.carrot_path, progress_m))
+        # The arc's tight reach floor is about where filming starts, not about which leg the
+        # drone is on; after a rebuild it flew the arc 0.69 m beside the path (office 6b34-00).
+        # The progress search already stays within this window of the drone's own leg.
+        off_path_tolerance_m = max(threshold_m, float(WaypointParams.CARROT_PROGRESS_WINDOW_M))
+
+        return (
+            progress_m >= self.carrot_waypoint_arc_lengths_m[index]
+            and off_path_m <= off_path_tolerance_m
+        )
 
     def _planner_progress_m(self):
         """How far along the path ego-planner's commanded position is. The drone trails that
@@ -967,6 +1017,10 @@ class WaypointSequencerMixin:
             f'Waypoint {self.current_target_index} dist={dist:.3f} threshold={threshold:.3f}',
         )
 
+        reached = dist <= threshold or self._passed_on_the_carrot_path(
+            self.current_target_index,
+            threshold,
+        )
         now = self.get_clock().now()
 
         if self.last_progress_time is None:
@@ -979,7 +1033,7 @@ class WaypointSequencerMixin:
         else:
             if self.enable_progress_skip:
                 elapsed_stuck = (now - self.last_progress_time).nanoseconds / 1e9
-                if elapsed_stuck >= self.PROGRESS_TIMEOUT_S and dist > threshold:
+                if elapsed_stuck >= self.PROGRESS_TIMEOUT_S and not reached:
                     # The planner idles once its own trajectory ends, even short of the goal;
                     # a fresh route makes it plan again from where the drone stopped.
                     if self.stuck_attempts < self.STALL_ROUTE_RESEND_ATTEMPTS:
@@ -1004,13 +1058,15 @@ class WaypointSequencerMixin:
 
                     return
 
-        if dist <= threshold:
+        if reached:
             total_waypoints = len(self.active_waypoints) if self.active_waypoints is not None else 0
             max_idx = max(total_waypoints - 1, 0)
             idx_label = f'{self.current_target_index}/{max_idx}'
             framing_tag = ' [FRAMING]' if framing_active else ''
+            how_reached = '<=' if dist <= threshold else '>, passed on the path,'
             self.get_logger().info(
-                f'Waypoint {idx_label} reached{framing_tag}: dist={dist:.3f} <= threshold={threshold:.3f}',
+                f'Waypoint {idx_label} reached{framing_tag}: dist={dist:.3f} {how_reached} '
+                f'threshold={threshold:.3f}',
             )
             self.current_target_index += 1
             self.last_progress_time = None
