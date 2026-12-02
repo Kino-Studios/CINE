@@ -42,6 +42,8 @@ GPU_USD_PER_SECOND = {
 CPU_CORES_RANGE = (2.0, 64.0)
 MEMORY_GIB_RANGE = (8.0, 256.0)
 FLIGHT_SECONDS_RANGE = (60, 14400)
+# A typo guard (15 for 1.5), not a flight limit; the config's cruise speed is 0.83 m/s.
+CRUISE_SPEED_MPS_RANGE = (0.1, 3.0)
 
 # A C++ compile job of the planner (Eigen-heavy) peaks near 2 GiB; 2 GiB stay free for the
 # rest of the container. More than three packages at once gains little, because the
@@ -122,6 +124,14 @@ CLOUD_DOCKERFILE_LINES = (
 )
 
 DOCKERFILE_USER = re.compile(r'^USER\s+(\S+)\s*$')
+# Modal's build stalled 40 min on archive.ubuntu.com (2026-12-01); apt now also fails fast, retries.
+DOCKERFILE_UBUNTU_SNAPSHOT = re.compile(r'^ARG UBUNTU_SNAPSHOT=\S*$')
+CLOUD_UBUNTU_MIRROR_LINES = (
+    'ARG UBUNTU_SNAPSHOT=http://azure.archive.ubuntu.com/ubuntu',
+    'RUN printf \'Acquire::Retries "10";\\nAcquire::http::Timeout "30";\\n\' '
+    '> /etc/apt/apt.conf.d/80-cloud-retries',
+)
+
 # Modal builds every step as root and ignores USER, and its builder sets no_new_privs, so
 # sudo cannot work there. A USER section is therefore built as root: sudo becomes a
 # pass-through (env runs its arguments), git trusts the non-root-owned checkout, and
@@ -174,6 +184,7 @@ class SimRunPlan:
     world: str = DEFAULT_WORLD
     # Labels the run for pairing (a CINE run and its baseline share one); nothing reads it yet.
     seed: int | None = None
+    cruise_speed_mps: float | None = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +273,9 @@ def validate_plan(plan: SimRunPlan, wind_names: list[str]) -> list[str]:
     if plan.mode == 'mission':
         problems += _outside('flight_seconds', plan.flight_seconds, FLIGHT_SECONDS_RANGE)
 
+    if plan.cruise_speed_mps is not None:
+        problems += _outside('cruise_speed_mps', plan.cruise_speed_mps, CRUISE_SPEED_MPS_RANGE)
+
     if not is_safe_run_id(plan.run_id):
         problems.append(f"run_id '{plan.run_id}' may hold only letters, digits, '.', '_' and '-'")
 
@@ -300,11 +314,15 @@ def make_run_id(
     token: str,
     scenario: str = DEFAULT_SCENARIO,
     method: str = DEFAULT_METHOD,
+    cruise_speed_mps: float | None = None,
 ) -> str:
     variant = ''
 
     if (scenario, method) != (DEFAULT_SCENARIO, DEFAULT_METHOD):
         variant = f'_{scenario}_{method}'
+
+    if cruise_speed_mps is not None:
+        variant += f'_cruise{cruise_speed_mps:g}'.replace('.', 'p')
 
     return f'{now:%Y-%m-%d_%H-%M-%S}_{mode}_{nav_source}_{wind}{variant}_{token}'
 
@@ -340,6 +358,8 @@ def _build_user_sections_as_root(original: str) -> str:
                 lines.append(LEAVE_ROOT_BUILT_SECTION)
 
             in_user_section = entering
+        elif DOCKERFILE_UBUNTU_SNAPSHOT.match(line):
+            lines.extend(CLOUD_UBUNTU_MIRROR_LINES)
         elif in_user_section and line.startswith('RUN ') and not line.startswith('RUN ['):
             lines.append(f'RUN {INSTALLER_ROOT_CHECK_PATCH}; {line[len("RUN ") :]}')
         else:
@@ -462,6 +482,9 @@ def stack_environment(
     if plan.seed is not None:
         scenario['CINE_SEED'] = str(plan.seed)
 
+    if plan.cruise_speed_mps is not None:
+        scenario['CINE_DEFAULT_MAX_VEL'] = str(plan.cruise_speed_mps)
+
     return {
         **git_state,
         **scenario,
@@ -528,7 +551,8 @@ def format_estimate(plan: SimRunPlan, estimate: CostEstimate, launching: bool) -
     gpu = plan.gpu or 'none'
     lines = [
         f'Run {plan.run_id}: mode {plan.mode}, nav_source {plan.nav_source}, wind {plan.wind}',
-        f'  scenario {plan.scenario} (world {plan.world}), method {plan.method}',
+        f'  scenario {plan.scenario} (world {plan.world}), method {plan.method}, cruise '
+        + ('as configured' if plan.cruise_speed_mps is None else f'{plan.cruise_speed_mps:g} m/s'),
         f'  resources: {plan.cpu_cores:g} cores, {plan.memory_gib:g} GiB, gpu {gpu}',
         f'  rate: ${estimate.usd_per_hour:.3f}/hour (Modal list prices read {PRICES_READ_ON})',
         f'  typical: {estimate.typical_seconds / 60:.0f} min, ${estimate.typical_usd:.2f} '

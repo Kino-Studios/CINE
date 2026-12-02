@@ -107,6 +107,16 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         help='integer written to run.json to pair runs; nothing consumes it yet',
     )
     parser.add_argument(
+        '--cruise-speed',
+        type=float,
+        default=None,
+        metavar='MPS',
+        help=(
+            "the planner's cruise speed cap in m/s outside filming (launch argument "
+            'default_max_vel); default: the config value. The filming cap is unchanged'
+        ),
+    )
+    parser.add_argument(
         '--confirm-spend',
         action='store_true',
         help='launch the run and pay for it',
@@ -159,11 +169,13 @@ def plan_from_arguments(
             token,
             scenario=arguments.scenario,
             method=arguments.method,
+            cruise_speed_mps=arguments.cruise_speed,
         ),
         scenario=arguments.scenario,
         method=arguments.method,
         world=scenario.world,
         seed=arguments.seed,
+        cruise_speed_mps=arguments.cruise_speed,
     )
 
     return plan, problems + validate_plan(plan, wind_names)

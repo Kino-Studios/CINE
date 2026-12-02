@@ -247,3 +247,20 @@ def test_a_plan_without_scenario_flags_flies_the_living_room_with_cine():
         'calm',
         '2026-11-20_12-00-00_mission_sim_calm_ab12',
     )
+
+
+def test_a_run_flies_the_configured_cruise_speed_unless_one_is_given():
+    plan, _ = plan_from_arguments(parse_arguments([]), WIND_NAMES, NOW, 'ab12')
+
+    assert plan.cruise_speed_mps is None
+
+
+def test_the_cruise_speed_flag_overrides_the_cruise_speed_and_names_the_run():
+    plan, problems = plan_from_arguments(
+        parse_arguments(['--cruise-speed', '1.5']),
+        WIND_NAMES,
+        NOW,
+        'ab12',
+    )
+
+    assert (plan.cruise_speed_mps, '_cruise1p5_' in plan.run_id, problems) == (1.5, True, [])

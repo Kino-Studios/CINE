@@ -167,3 +167,121 @@ def test_the_dry_run_text_lists_each_run_id():
     text = format_batch(plans, batch_cost(plans), max_spend_usd=20.0, launching=False)
 
     assert all(plan.run_id in text for plan in plans)
+
+
+def test_cruise_speed_is_a_matrix_factor_crossed_with_every_scenario_method_and_seed():
+    entries = expand_matrix(
+        ['open_field', 'windy'],
+        ['cine', 'baseline'],
+        repeats=3,
+        first_seed=0,
+        cruise_speeds=[0.83, 1.5],
+    )
+
+    assert len(set(entries)) == 24
+
+
+def test_a_batch_without_cruise_speeds_overrides_no_run_and_keeps_its_run_ids():
+    arguments = _arguments('--scenarios', 'windy', '--methods', 'cine', '--repeats', '1')
+
+    plans, _ = plan_batch(arguments, WIND_NAMES, SCENARIOS, NOW, 'ab12')
+
+    assert [(plan.cruise_speed_mps, plan.run_id) for plan in plans] == [
+        (None, '2026-11-20_12-00-00_mission_sim_gusty_windy_cine_ab12-00'),
+    ]
+
+
+def test_each_run_at_a_cruise_speed_carries_that_speed():
+    arguments = _arguments(
+        '--scenarios',
+        'windy',
+        '--repeats',
+        '1',
+        '--cruise-speeds',
+        '0.83',
+        '1.5',
+    )
+
+    plans, problems = plan_batch(arguments, WIND_NAMES, SCENARIOS, NOW, 'ab12')
+
+    assert [(plan.method, plan.cruise_speed_mps) for plan in plans] == [
+        ('cine', 0.83),
+        ('baseline', 0.83),
+        ('cine', 1.5),
+        ('baseline', 1.5),
+    ]
+    assert problems == []
+
+
+def test_each_cruise_speed_gets_its_own_batch_label_so_runs_pair_only_at_one_speed():
+    arguments = _arguments(
+        '--scenarios',
+        'windy',
+        '--repeats',
+        '1',
+        '--cruise-speeds',
+        '0.83',
+        '1.5',
+    )
+
+    plans, _ = plan_batch(arguments, WIND_NAMES, SCENARIOS, NOW, 'ab12')
+
+    assert [plan.run_id for plan in plans] == [
+        '2026-11-20_12-00-00_mission_sim_gusty_windy_cine_cruise0p83_ab12-00',
+        '2026-11-20_12-00-00_mission_sim_gusty_windy_baseline_cruise0p83_ab12-01',
+        '2026-11-20_12-00-00_mission_sim_gusty_windy_cine_cruise1p5_ab13-02',
+        '2026-11-20_12-00-00_mission_sim_gusty_windy_baseline_cruise1p5_ab13-03',
+    ]
+
+
+def test_the_batch_cost_counts_every_run_at_every_cruise_speed():
+    arguments = _arguments(
+        '--scenarios',
+        'cine_field_mission',
+        'windy',
+        'open_field',
+        '--repeats',
+        '3',
+        '--cruise-speeds',
+        '0.83',
+        '1.5',
+    )
+    plans, _ = plan_batch(arguments, WIND_NAMES, SCENARIOS, NOW, 'ab12')
+    single, _ = plan_batch(
+        _arguments('--scenarios', 'windy', '--methods', 'cine', '--repeats', '1'),
+        WIND_NAMES,
+        SCENARIOS,
+        NOW,
+        'ab12',
+    )
+
+    total = batch_cost(plans)
+    one = batch_cost(single)
+
+    assert total.run_count == 36
+    assert (total.typical_usd, total.ceiling_usd) == pytest.approx(
+        (36 * one.typical_usd, 36 * one.ceiling_usd),
+    )
+
+
+def test_the_dry_run_text_names_each_runs_cruise_speed():
+    arguments = _arguments(
+        '--scenarios',
+        'windy',
+        '--methods',
+        'cine',
+        '--repeats',
+        '1',
+        '--cruise-speeds',
+        '1.5',
+    )
+    plans, _ = plan_batch(arguments, WIND_NAMES, SCENARIOS, NOW, 'ab12')
+
+    text = format_batch(plans, batch_cost(plans), max_spend_usd=20.0, launching=False)
+
+    assert 'windy / cine / seed 0 / cruise 1.5 m/s' in text
+
+
+def test_a_cruise_speed_that_is_not_positive_is_refused():
+    with pytest.raises(SystemExit):
+        _arguments('--cruise-speeds', '0')

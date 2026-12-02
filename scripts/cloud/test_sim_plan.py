@@ -203,6 +203,26 @@ def test_cloud_dockerfile_of_the_shipped_dockerfile_installs_xvfb_after_the_snap
     assert derived.index('snapshot.ubuntu.com') < derived.index('xvfb')
 
 
+def test_cloud_dockerfile_takes_ubuntu_packages_from_the_azure_mirror():
+    original = (
+        'FROM ubuntu\nARG UBUNTU_SNAPSHOT=http://archive.ubuntu.com/ubuntu\nRUN apt-get update\n'
+    )
+
+    derived = cloud_dockerfile(original)
+
+    assert 'ARG UBUNTU_SNAPSHOT=http://azure.archive.ubuntu.com/ubuntu\n' in derived
+    assert 'ARG UBUNTU_SNAPSHOT=http://archive.ubuntu.com' not in derived
+
+
+def test_cloud_dockerfile_makes_apt_retry_a_stalled_download_before_the_first_update():
+    original = (REPO_ROOT / 'docker' / 'gazebo-sim' / 'Dockerfile').read_text()
+
+    derived = cloud_dockerfile(original)
+
+    assert 'Acquire::http::Timeout' in derived
+    assert derived.index('Acquire::Retries') < derived.index('apt-get')
+
+
 def test_cloud_dockerfile_builds_a_user_section_as_root_with_a_pass_through_sudo():
     original = 'FROM ubuntu\nUSER ardupilot\nRUN git init .\nUSER root\nRUN id\n'
 
@@ -918,3 +938,44 @@ def test_underlay_build_leaves_out_ego_planner_and_records_what_it_built(tmp_pat
     assert build_call.startswith('build ')
     assert '--packages-ignore ego_planner' in build_call
     assert (tmp_path / 'packages.txt').read_text().split() == ['quadrotor_msgs', 'plan_env', 'vins']
+
+
+def test_stack_environment_passes_a_cruise_speed_override_to_the_launch():
+    environment = stack_environment(_plan(cruise_speed_mps=1.5), BuildParallelism(3, 2), '/c.yaml')
+
+    assert environment['CINE_DEFAULT_MAX_VEL'] == '1.5'
+
+
+def test_stack_environment_without_a_cruise_speed_leaves_the_launch_default():
+    environment = stack_environment(_plan(), BuildParallelism(3, 2), '/c.yaml')
+
+    assert 'CINE_DEFAULT_MAX_VEL' not in environment
+
+
+def test_the_gazebo_launch_reads_the_cruise_speed_variable_the_runner_sets():
+    launch_text = (REPO_ROOT / 'cine_gazebo' / 'launch' / 'gazebo_sim.launch.py').read_text()
+
+    assert "EnvironmentVariable('CINE_DEFAULT_MAX_VEL'" in launch_text
+
+
+def test_plan_json_records_the_cruise_speed_under_cruise_speed_mps():
+    assert asdict(_plan(cruise_speed_mps=1.5))['cruise_speed_mps'] == 1.5
+
+
+def test_run_id_names_a_cruise_speed_override_without_a_dot():
+    run_id = make_run_id(
+        datetime(2026, 11, 20, 9, 5, 7),
+        'mission',
+        'sim',
+        'calm',
+        'ab12',
+        cruise_speed_mps=1.5,
+    )
+
+    assert run_id == '2026-11-20_09-05-07_mission_sim_calm_cruise1p5_ab12'
+
+
+def test_a_cruise_speed_outside_the_typo_guard_is_reported():
+    assert validate_plan(_plan(cruise_speed_mps=15.0), WIND_NAMES) == [
+        'cruise_speed_mps 15.0 is outside 0.1 to 3',
+    ]
