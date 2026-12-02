@@ -107,8 +107,8 @@ optimizer's own iteration timing); `path_searching/src/dyn_a_star.cpp` `time_1`,
 simulator and predictor (`plan_env/src/obj_generator.cpp`, `obj_predictor.cpp`), the TCP
 swarm bridge (`rosmsg_tcp_bridge/src/bridge_node.cpp`), and the marker stamps in
 `traj_utils/src/planning_visualization.cpp`, which only label RViz markers.
-`exec_timer_` and `safety_timer_` in the replan state machine stay wall timers: they set the
-loop cadence, and every time they read is on the node clock.
+`exec_timer_` and `safety_timer_` in the replan state machine were left as wall timers here;
+they moved to the node clock on 2026-12-01 (see "Planner and map timers on the node clock").
 
 ### Recovery from depth loss (2026-11-24)
 
@@ -164,3 +164,24 @@ previous-trajectory path.
 | `plan_manage/src/planner_manager.cpp`                | `reboundReplan` calls `resampleByArcLength` and returns false when it fails. It also returns false when no sample of the previous trajectory remains, where the polynomial extension read `segment_point[size - 2]` out of range. The polynomial initial path rejects a non-finite or zero duration and stops after 20 halvings of `ts`. Each failure logs a warning and increments `continous_failures_count_`. |
 | `path_searching/src/dyn_a_star.cpp`                  | `ConvertToIndexAndAdjustStartEndPoints` returns false when the start and end points are within 1e-6 m of each other and either is occupied. The nudge loops move each point along the normalized difference of the two, which is zero there, so they never ended. |
 | `plan_manage/test/test_arc_length_resampling.cpp`, `plan_manage/CMakeLists.txt` | New gtest for `resampleByArcLength`. Built only with `BUILD_TESTING`. |
+
+### Planner and map timers on the node clock (2026-12-01)
+
+Upstream created the replan state machine's and the grid map's timers with
+`create_wall_timer`, which ticks per wall second even under `use_sim_time`. ArduPilot SITL is
+lockstepped to Gazebo, so in a cloud run at a real-time factor of 0.25 to 0.37 the planner
+replanned, checked collisions and refreshed its map 3 to 4 times as often per simulated second
+as at real time, and the flown path could depend on the real-time factor. The four timers now
+use `create_timer`, which follows the node's clock (`/clock` when `use_sim_time` is true, the
+system clock otherwise), as the trajectory server's command timer already did. Periods and
+callbacks are unchanged. `cine_gazebo/test/test_planner_sim_time.py` pins the timer kind and
+the `use_sim_time` chain from the Gazebo launch to the planner node.
+
+| File (under `src/planner/`)                          | Change |
+| ---------------------------------------------------- | ------ |
+| `plan_manage/src/ego_replan_fsm.cpp`                 | `exec_timer_` (10 ms, `execFSMCallback`) and `safety_timer_` (50 ms, `checkCollisionCallback`) are `node_->create_timer` instead of `node_->create_wall_timer`. |
+| `plan_env/src/grid_map.cpp`                          | `occ_timer_` (0.05 s, `updateOccupancyCallback`) and `vis_timer_` (0.11 s, `visCallback`, which publishes `grid_map/occupancy_inflate`) are `node_->create_timer` instead of `node_->create_wall_timer`. |
+
+Left as wall timers and not started by the CINE launch: the moving-obstacle generator and
+predictor (`plan_env/src/obj_generator.cpp`, `obj_predictor.cpp`) and the simulated depth
+renderers (`uav_simulator/local_sensing/src/pcl_render_node.cpp`, `pointcloud_render_node.cpp`).

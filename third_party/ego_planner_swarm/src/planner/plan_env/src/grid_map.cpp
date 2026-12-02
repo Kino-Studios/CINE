@@ -172,11 +172,12 @@ void GridMap::initMap(rclcpp::Node::SharedPtr node)
       "grid_map/odom", 10, std::bind(&GridMap::odomCallback, this, std::placeholders::_1));
 
   // 定时器
-  occ_timer_ = node_->create_wall_timer(
+  // CINE: node-clock timers, so under use_sim_time the map refreshes per simulated period.
+  occ_timer_ = node_->create_timer(
       std::chrono::duration<double>(0.05),
       std::bind(&GridMap::updateOccupancyCallback, this));
 
-  vis_timer_ = node_->create_wall_timer(
+  vis_timer_ = node_->create_timer(
       std::chrono::duration<double>(0.11),
       std::bind(&GridMap::visCallback, this));
 

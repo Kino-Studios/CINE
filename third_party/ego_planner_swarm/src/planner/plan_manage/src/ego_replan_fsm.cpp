@@ -73,11 +73,13 @@ namespace ego_planner
     planner_manager_->setDroneIdtoOpt();
 
     /* callback*/
-    exec_timer_ = node_->create_wall_timer(std::chrono::milliseconds(10),
-                                           std::bind(&EGOReplanFSM::execFSMCallback, this));
+    // CINE: node-clock timers, so under use_sim_time the loop ticks per simulated period
+    // and replans as often per simulated second at any real-time factor.
+    exec_timer_ = node_->create_timer(std::chrono::milliseconds(10),
+                                      std::bind(&EGOReplanFSM::execFSMCallback, this));
 
-    safety_timer_ = node_->create_wall_timer(std::chrono::milliseconds(50),
-                                             std::bind(&EGOReplanFSM::checkCollisionCallback, this));
+    safety_timer_ = node_->create_timer(std::chrono::milliseconds(50),
+                                        std::bind(&EGOReplanFSM::checkCollisionCallback, this));
 
     odom_sub_ = node_->create_subscription<nav_msgs::msg::Odometry>(
         "odom_world",
