@@ -1,7 +1,7 @@
 import math
 
 import rclpy
-from cine_config.constants import CinematicConstraints, WaypointParams, config
+from cine_config.constants import CameraYawParams, CinematicConstraints, WaypointParams, config
 from geometry_msgs.msg import PointStamped, PoseStamped
 from nav_msgs.msg import Odometry
 from quadrotor_msgs.msg import PositionCommand
@@ -15,11 +15,40 @@ from cine_agent.setpoint_sender.filming_speed_limit import (
     StampedPoint,
     SubjectEscapeLimits,
     approach_speed_cap,
+    distance_left_to_entry_m,
     filming_cue_on,
     speed_cap_at,
     subject_closing_at,
 )
 from cine_agent.setpoint_sender.setpoint_conversion import position_command_to_setpoint
+from cine_agent.setpoint_sender.yaw_shaping import (
+    CameraYawSettings,
+    YawLimits,
+    YawRateLimiter,
+    desired_yaw,
+    held_subject_position,
+    subject_weight,
+)
+
+
+def camera_yaw_settings() -> CameraYawSettings:
+    max_accel_rad_s2 = math.radians(CameraYawParams.MAX_ACCEL_DEG_S2)
+
+    return CameraYawSettings(
+        filming_limits=YawLimits(
+            math.radians(CameraYawParams.FILMING_MAX_RATE_DEG_S),
+            max_accel_rad_s2,
+        ),
+        transit_limits=YawLimits(
+            math.radians(CameraYawParams.TRANSIT_MAX_RATE_DEG_S),
+            max_accel_rad_s2,
+        ),
+        approach_blend_start_m=float(CameraYawParams.APPROACH_BLEND_START_M),
+        approach_blend_full_m=float(CameraYawParams.APPROACH_BLEND_FULL_M),
+        subject_estimate_max_age_s=float(CameraYawParams.SUBJECT_ESTIMATE_MAX_AGE_S),
+        face_subject_after_filming=bool(CameraYawParams.FACE_SUBJECT_AFTER_FILMING),
+        max_step_s=float(CameraYawParams.MAX_STEP_S),
+    )
 
 
 class PlannerSetpointAdapter(Node):
@@ -30,7 +59,13 @@ class PlannerSetpointAdapter(Node):
             'odometry_topic',
             config.get('focus', 'subject_escape', 'odometry_topic'),
         )
+        # The baseline turns this off so its heading stays the planner's, as flown before.
+        self.declare_parameter('cinematic_yaw', True)
         drone_id = int(self.get_parameter('drone_id').value)
+        self._cinematic_yaw = bool(self.get_parameter('cinematic_yaw').value)
+        self._yaw_settings = camera_yaw_settings()
+        self._yaw_limiter = YawRateLimiter(self._yaw_settings.max_step_s)
+        self._filmed_before = False
         odometry_topic = str(self.get_parameter('odometry_topic').value)
         constraints = CinematicConstraints()
         self._speed_limiter = FilmingSpeedLimiter(
@@ -59,6 +94,7 @@ class PlannerSetpointAdapter(Node):
         self._escaping = False
         self._arc_speed_caps: list[float] | None = None
         self._filming_entry: tuple[float, float, float] | None = None
+        self._closest_to_entry_m: float | None = None
         self._last_setpoint: tuple[float, float, float] | None = None
         self._approach_filming_speed_mps = constraints.FOCUS_MAX_VELOCITY_MPS
         self._approach_braking_decel_mps2 = float(
@@ -66,6 +102,9 @@ class PlannerSetpointAdapter(Node):
         )
         self._approach_response_lag_s = float(
             config.get('focus', 'filming_approach', 'response_lag_s'),
+        )
+        self._approach_slow_in_m = float(
+            config.get('focus', 'filming_approach', 'slow_in_distance_m'),
         )
 
         self._publisher = self.create_publisher(
@@ -135,22 +174,73 @@ class PlannerSetpointAdapter(Node):
     def _update_filming(self):
         was_filming = self._filming
         self._filming = filming_cue_on(self._framing_active, self._baseline_framing_active)
+        self._filmed_before = self._filmed_before or self._filming
+
         # A finished window's entry would otherwise slow the rest of the flight.
         if was_filming and not self._filming:
             self._filming_entry = None
+            self._closest_to_entry_m = None
 
     def _on_filming_entry(self, message: PointStamped):
-        self._filming_entry = (message.point.x, message.point.y, message.point.z)
+        entry = (message.point.x, message.point.y, message.point.z)
+        if entry != self._filming_entry:
+            self._closest_to_entry_m = None
+
+        self._filming_entry = entry
 
     def _approach_cap_mps(self) -> float | None:
-        if self._filming or self._filming_entry is None or self._last_setpoint is None:
+        # The cue fires on the drone reaching the entry, and the command runs up to a metre
+        # ahead of it, so the drone's own distance is the one that counts.
+        position = self._drone_position or self._last_setpoint
+        if self._filming or self._filming_entry is None or position is None:
             return None
 
+        self._closest_to_entry_m = distance_left_to_entry_m(
+            position,
+            self._filming_entry,
+            self._closest_to_entry_m,
+        )
+
+        # The drone takes about 2 s to settle onto a slower command, so the command holds the
+        # filming speed over the last stretch before the entry.
+
         return approach_speed_cap(
-            math.dist(self._last_setpoint, self._filming_entry),
+            max(0.0, self._closest_to_entry_m - self._approach_slow_in_m),
             self._approach_filming_speed_mps,
             self._approach_braking_decel_mps2,
             self._approach_response_lag_s,
+        )
+
+    def _camera_yaw(self, planner_yaw: float, position, stamp_s: float) -> float:
+        if not self._cinematic_yaw:
+            return planner_yaw
+
+        distance_to_entry_m = (
+            None
+            if self._filming or self._filming_entry is None
+            else math.dist(position, self._filming_entry)
+        )
+        weight = subject_weight(
+            self._filming,
+            self._filmed_before,
+            distance_to_entry_m,
+            self._yaw_settings,
+        )
+        subject = held_subject_position(
+            self._recent_subject_estimates,
+            stamp_s,
+            self._yaw_settings.subject_estimate_max_age_s,
+        )
+        limits = (
+            self._yaw_settings.filming_limits
+            if self._filming
+            else self._yaw_settings.transit_limits
+        )
+
+        return self._yaw_limiter.limit(
+            desired_yaw(planner_yaw, position, subject, weight),
+            stamp_s,
+            limits,
         )
 
     def _on_arc_speed_caps(self, message: Float32MultiArray):
@@ -220,17 +310,21 @@ class PlannerSetpointAdapter(Node):
             approach_cap_mps=self._approach_cap_mps(),
         )
         self._last_setpoint = position
+        sent = position_command_to_setpoint(
+            *position,
+            self._camera_yaw(command.yaw, position, stamp_s),
+        )
 
         message = PoseStamped()
         message.header.stamp = command.header.stamp
         message.header.frame_id = 'map'
-        message.pose.position.x = position[0]
-        message.pose.position.y = position[1]
-        message.pose.position.z = position[2]
-        message.pose.orientation.x = setpoint.qx
-        message.pose.orientation.y = setpoint.qy
-        message.pose.orientation.z = setpoint.qz
-        message.pose.orientation.w = setpoint.qw
+        message.pose.position.x = sent.x
+        message.pose.position.y = sent.y
+        message.pose.position.z = sent.z
+        message.pose.orientation.x = sent.qx
+        message.pose.orientation.y = sent.qy
+        message.pose.orientation.z = sent.qz
+        message.pose.orientation.w = sent.qw
         self._publisher.publish(message)
 
 

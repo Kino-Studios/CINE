@@ -200,6 +200,17 @@ class UserRequestedParams:
     FOCUS_DISTANCE_MIN_M = config.get('focus', 'focus_distance', 'focus_distance_min_m')
 
 
+class CameraYawParams:
+    FILMING_MAX_RATE_DEG_S = config.get('focus', 'camera_yaw', 'filming_max_rate_deg_s')
+    TRANSIT_MAX_RATE_DEG_S = config.get('focus', 'camera_yaw', 'transit_max_rate_deg_s')
+    MAX_ACCEL_DEG_S2 = config.get('focus', 'camera_yaw', 'max_accel_deg_s2')
+    APPROACH_BLEND_START_M = config.get('focus', 'camera_yaw', 'approach_blend_start_m')
+    APPROACH_BLEND_FULL_M = config.get('focus', 'camera_yaw', 'approach_blend_full_m')
+    SUBJECT_ESTIMATE_MAX_AGE_S = config.get('focus', 'camera_yaw', 'subject_estimate_max_age_s')
+    FACE_SUBJECT_AFTER_FILMING = config.get('focus', 'camera_yaw', 'face_subject_after_filming')
+    MAX_STEP_S = config.get('focus', 'camera_yaw', 'max_step_s')
+
+
 class ImageParams:
     IMAGE_WIDTH = config.get('camera', 'camera_params', 'image_width')
     IMAGE_HEIGHT = config.get('camera', 'camera_params', 'image_height')

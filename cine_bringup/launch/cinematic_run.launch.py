@@ -649,6 +649,7 @@ def generate_launch_description():
                 ),
             },
             {'odom_topic': drone_odometry_topic},
+            {'default_max_vel': default_max_vel},
         ],
     )
 

@@ -6,7 +6,8 @@
   },
   "filming_approach": {
     "braking_decel_mps2": 1.0,
-    "response_lag_s": 0.5,
+    "response_lag_s": 1.5,
+    "slow_in_distance_m": 2.0,
     "entry_topic": "/cinematography/filming_entry"
   },
   "subject_escape": {
@@ -38,5 +39,15 @@
     "thirds_anchor": [0.5, 0.5],
     "thirds_strength": 0.6,
     "thirds_use_nearest_anchor": true
+  },
+  "camera_yaw": {
+    "filming_max_rate_deg_s": 40.0,
+    "transit_max_rate_deg_s": 50.0,
+    "max_accel_deg_s2": 75.0,
+    "approach_blend_start_m": 3.0,
+    "approach_blend_full_m": 1.0,
+    "subject_estimate_max_age_s": 20.0,
+    "face_subject_after_filming": false,
+    "max_step_s": 0.1
   }
 }

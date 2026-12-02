@@ -21,6 +21,13 @@ def _scaled_to_length(vector: Vector, max_length: float) -> Vector:
     return tuple(component * max_length / length for component in vector)
 
 
+def _dot(first: Vector, second: Vector) -> float:
+    return sum(
+        first_component * second_component
+        for first_component, second_component in zip(first, second, strict=True)
+    )
+
+
 class StampedPoint(NamedTuple):
     time_s: float
     position: Vector
@@ -140,6 +147,21 @@ def speed_cap_at(position: Vector, cap_rows: Sequence[float]) -> float | None:
     return best_cap
 
 
+def distance_left_to_entry_m(
+    position: Vector,
+    entry: Vector,
+    closest_so_far_m: float | None,
+) -> float:
+    """Distance to the filming entry, never growing back: once it grows, the drone passed it."""
+
+    distance_m = math.dist(position, entry)
+
+    if closest_so_far_m is None:
+        return distance_m
+
+    return min(closest_so_far_m, distance_m)
+
+
 def approach_speed_cap(
     distance_to_entry_m: float,
     filming_speed_mps: float,
@@ -157,6 +179,9 @@ def approach_speed_cap(
     )
 
 
+_CAUGHT_UP_M = 1e-6
+
+
 class FilmingSpeedLimiter:
     def __init__(self, max_speed_mps: float, max_accel_mps2: float, escape_max_speed_mps: float):
         self._max_speed_mps = max_speed_mps
@@ -165,6 +190,10 @@ class FilmingSpeedLimiter:
         self._last_position: Vector | None = None
         self._last_step_velocity: Vector = _ZERO
         self._last_time_s: float | None = None
+        self._trailing_planner = False
+        self._gap_behind_planner: Vector | None = None
+        self._last_planner_position: Vector | None = None
+        self._closing_speed_mps = 0.0
 
     def limit(
         self,
@@ -192,6 +221,16 @@ class FilmingSpeedLimiter:
         if approaching:
             filming_speed_mps = approach_cap_mps
 
+        if not (filming or approaching) and self._trailing_planner:
+            if step_s is None or step_s <= 0.0:
+                return self._last_position, target_velocity
+
+            position = self._closing_on_planner(target_position, step_s)
+            self._last_position = position
+            self._last_time_s = time_s
+
+            return position, target_velocity
+
         if not (filming or approaching) or self._last_position is None:
             if step_s is not None and step_s > 0.0 and self._last_position is not None:
                 self._last_step_velocity = tuple(
@@ -216,25 +255,82 @@ class FilmingSpeedLimiter:
             # A repeated or out-of-order stamp gives no time to move in, so the command holds.
             return self._last_position, feed_forward
 
-        step_velocity = self._step_velocity_towards(target_position, step_s, speed_limit_mps)
+        step_velocity = self._step_velocity_towards(
+            target_position,
+            target_velocity,
+            step_s,
+            speed_limit_mps,
+        )
         position = tuple(
             last + velocity * step_s for last, velocity in zip(self._last_position, step_velocity)
         )
         self._last_position = position
         self._last_step_velocity = step_velocity
         self._last_time_s = time_s
+        self._trailing_planner = position != target_position
+        self._gap_behind_planner = None
+        self._last_planner_position = None
 
         return position, feed_forward
+
+    def _closing_on_planner(self, target_position: Vector, step_s: float) -> Vector:
+        # The cap left the command behind the planner: it closes the gap at most at the cap, braking
+        # onto it, and a replan's jump (EGO restarts from odometry) re-measures the gap.
+        planner_jumped = (
+            self._last_planner_position is not None
+            and math.dist(target_position, self._last_planner_position)
+            > self._escape_max_speed_mps * step_s
+        )
+        self._last_planner_position = target_position
+
+        if self._gap_behind_planner is None or planner_jumped:
+            if self._gap_behind_planner is None:
+                self._closing_speed_mps = 0.0
+
+            self._gap_behind_planner = tuple(
+                target - last
+                for target, last in zip(target_position, self._last_position, strict=True)
+            )
+
+        gap_m = math.hypot(*self._gap_behind_planner)
+        self._closing_speed_mps = min(
+            self._max_speed_mps,
+            math.sqrt(2.0 * self._max_accel_mps2 * gap_m),
+            self._closing_speed_mps + self._max_accel_mps2 * step_s,
+        )
+        remaining_gap_m = gap_m - self._closing_speed_mps * step_s
+        if remaining_gap_m <= _CAUGHT_UP_M:
+            self._trailing_planner = False
+            self._gap_behind_planner = None
+            self._last_planner_position = None
+
+            return target_position
+
+        self._gap_behind_planner = _scaled_to_length(self._gap_behind_planner, remaining_gap_m)
+
+        return tuple(
+            target - gap
+            for target, gap in zip(target_position, self._gap_behind_planner, strict=True)
+        )
 
     def _step_velocity_towards(
         self,
         target_position: Vector,
+        target_velocity: Vector,
         step_s: float,
         speed_limit_mps: float,
     ) -> Vector:
         offset = tuple(target - last for target, last in zip(target_position, self._last_position))
         distance = math.hypot(*offset)
-        if distance > 0.0:
+        travel = self._last_step_velocity
+        # Behind is judged by this command's own travel, not the planner's velocity: following a
+        # planner that drifts back towards a stopped command walked the command away from it.
+        planner_behind = _dot(offset, travel) < 0.0 and _dot(target_velocity, travel) > 0.0
+        if planner_behind:
+            # A replan from odometry can put the planner behind on the same heading; steering back
+            # would reverse the drone, so the command runs on at its velocity until passed.
+            desired_velocity = _scaled_to_length(target_velocity, speed_limit_mps)
+        elif distance > 0.0:
             # Capping at the speed that can still stop at the target, and at the speed that
             # lands on it this step, keeps the command from overshooting a target it reaches.
             desired_speed = min(

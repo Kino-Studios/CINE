@@ -9,6 +9,7 @@ from cine_config.constants import (
     CinematographyParams,
     ClearanceGuardParams,
     UserRequestedParams,
+    WaypointParams,
 )
 from geometry_msgs.msg import PointStamped, PolygonStamped, Vector3Stamped
 from nav_msgs.msg import Odometry
@@ -52,6 +53,9 @@ class CinematicBsplineFilter(Node):
             BsplineFilterParams.FOCUS_RADIUS_TOLERANCE_M,
         )
         self.declare_parameter('focus_altitude_m', BsplineFilterParams.FOCUS_ALTITUDE_M)
+        # The same cruise cap the launch hands EGO, so a raised cap is not undone here; the
+        # focus caps stay as configured.
+        self.declare_parameter('default_max_vel', self.constraints.DEFAULT_MAX_VELOCITY_MPS)
 
         self.params.BSPLINE_IN_TOPIC = str(self.get_parameter('bspline_in_topic').value)
         self.params.BSPLINE_OUT_TOPIC = str(self.get_parameter('bspline_out_topic').value)
@@ -63,6 +67,9 @@ class CinematicBsplineFilter(Node):
         self.focus_radius_m = float(self.get_parameter('focus_radius_m').value)
         self.focus_radius_tolerance_m = float(self.get_parameter('focus_radius_tolerance_m').value)
         self.focus_altitude_m = float(self.get_parameter('focus_altitude_m').value)
+        self.constraints.DEFAULT_MAX_VELOCITY_MPS = float(
+            self.get_parameter('default_max_vel').value,
+        )
 
         self.sub = self.create_subscription(
             Bspline,
@@ -346,17 +353,15 @@ class CinematicBsplineFilter(Node):
         if self.target_world is None or pos_pts is None:
             return None
 
-        tol = max(0.01, float(self.focus_radius_tolerance_m))
-        dists = np.linalg.norm(pos_pts - self.target_world, axis=1)
-        desired = float(self.focus_radius_m)
-        if desired <= 0.0:
-            if dists.size == 0:
-                return None
+        filming_distance_m = float(self.focus_radius_m)
+        if filming_distance_m <= 0.0:
+            filming_distance_m = float(UserRequestedParams.DESIRED_FOCUS_DISTANCE_M)
 
-            k = max(3, int(math.ceil(0.2 * dists.size)))
-            desired = float(np.median(np.partition(dists, k - 1)[:k]))
+        # Same tolerance the arc solver uses to score radius error against the filming distance.
+        near_distance_m = filming_distance_m + float(WaypointParams.ARC_PROFILE_FRAMING_TOLERANCE_M)
+        distances_m = np.linalg.norm(pos_pts - self.target_world, axis=1)
 
-        return np.abs(dists - desired) <= tol
+        return distances_m <= near_distance_m
 
     def _enforce_focus_radius(
         self,

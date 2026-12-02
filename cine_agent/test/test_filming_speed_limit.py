@@ -6,6 +6,7 @@ from cine_agent.setpoint_sender.filming_speed_limit import (
     StampedPoint,
     SubjectEscapeLimits,
     approach_speed_cap,
+    distance_left_to_entry_m,
     filming_cue_on,
     speed_cap_at,
     subject_closing_at,
@@ -55,6 +56,119 @@ def test_commands_pass_through_untouched_when_not_filming():
 
     assert position == (5.0, -3.0, 2.0)
     assert velocity == (2.0, 1.0, 0.5)
+
+
+def _trail_the_planner_while_filming(limiter):
+    """Films for 1 s while the planner runs ahead at 1 m/s, leaving the command 0.55 m behind."""
+
+    limiter.limit((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 10.0, True)
+
+    for step in range(1, 21):
+        position, _ = limiter.limit(
+            (step * STEP_S, 0.0, 0.0),
+            (1.0, 0.0, 0.0),
+            10.0 + step * STEP_S,
+            True,
+        )
+
+    return position
+
+
+# Batch db38: the baseline's command trailed the planner by 1.24 m when the filming window
+# closed, and the release jumped it there in one step.
+def test_command_trailing_the_planner_when_filming_ends_chases_it_instead_of_jumping():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    trailing_position = _trail_the_planner_while_filming(limiter)
+
+    released_position, _ = limiter.limit((1.05, 0.0, 0.0), (1.0, 0.0, 0.0), 11.05, False)
+
+    assert math.dist(released_position, trailing_position) <= ESCAPE_MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+# Run 07dd-02 (office): the planner reached its goal while filming, replanned from odometry and
+# put its command 0.5-0.8 m behind the capped one; steering back to it walked the command
+# backwards, braking the drone from 0.44 to 0.12 m/s and doubling filming jerk.
+def test_planner_replanning_behind_the_command_while_filming_never_walks_it_backwards():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    _trail_the_planner_while_filming(limiter)
+    previous_position, _ = limiter.limit((1.05, 0.0, 0.0), (1.0, 0.0, 0.0), 11.05, True)
+    forward_steps_m = []
+
+    for step in range(1, 21):
+        position, _ = limiter.limit(
+            (0.2 + 0.8 * step * STEP_S, 0.0, 0.0),
+            (0.8, 0.0, 0.0),
+            11.05 + step * STEP_S,
+            True,
+        )
+        forward_steps_m.append(position[0] - previous_position[0])
+        previous_position = position
+
+    assert min(forward_steps_m) >= 0.0
+
+
+# Batch day6 runs 6ec7-02 and 6ec7-04: after filming, the planner idled at its goal 1 m ahead
+# of the trailing command and replanned from odometry; the chase kept its gap to the planner,
+# so the command jumped 1.4 m with it, to a point 1 m behind the drone.
+def test_planner_replanning_back_to_the_drone_during_the_chase_never_jumps_the_command():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    _trail_the_planner_while_filming(limiter)
+    chasing_position, _ = limiter.limit((1.05, 0.0, 0.0), (1.0, 0.0, 0.0), 11.05, False)
+
+    replanned_position, _ = limiter.limit((0.4, 0.0, 0.0), (0.0, 0.0, 0.0), 11.10, False)
+
+    assert math.dist(replanned_position, chasing_position) <= ESCAPE_MAX_SPEED_MPS * STEP_S + 1e-9
+
+
+# Batch 3252 (living room): a clearance-guard hold stopped the command while the planner ran on,
+# so its command restarted 1.8 m ahead, crawling back towards the stopped one at 0.03 m/s. The
+# command took that for a planner behind it and followed the crawl away for 9 s.
+def test_command_stopped_by_a_hold_closes_on_a_planner_ahead_that_crawls_back():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    limiter.limit((0.0, 0.0, 1.4), (0.0, 0.0, 0.0), 10.0, True)
+
+    for step in range(1, 81):
+        position, _ = limiter.limit(
+            (0.0, 1.8 - 0.03 * step * STEP_S, 1.4),
+            (0.0, -0.03, 0.0),
+            10.0 + step * STEP_S,
+            True,
+        )
+
+    assert math.dist(position, (0.0, 1.8 - 0.03 * 80 * STEP_S, 1.4)) < 0.1
+
+
+# Batch 3252: the planner idled 1-1.5 m ahead while filming, flipping its velocity sign every
+# 0.3 s; the command switched between closing on it and following it back, a 3 Hz stop-go that
+# tripled filming jerk.
+def test_planner_ahead_flipping_its_velocity_never_walks_the_command_backwards():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    previous_position, _ = limiter.limit((0.0, 0.0, 1.4), (0.0, 0.0, 0.0), 10.0, True)
+    forward_steps_m = []
+
+    for step, planner_speed_mps in enumerate(([0.3] * 6 + [-0.3] * 6) * 3, start=1):
+        position, _ = limiter.limit(
+            (0.0, 1.5, 1.4),
+            (0.0, planner_speed_mps, 0.0),
+            10.0 + step * STEP_S,
+            True,
+        )
+        forward_steps_m.append(position[1] - previous_position[1])
+        previous_position = position
+
+    assert min(forward_steps_m) >= 0.0
+
+
+def test_released_command_follows_the_planner_exactly_once_it_catches_up():
+    limiter = FilmingSpeedLimiter(MAX_SPEED_MPS, MAX_ACCEL_MPS2, ESCAPE_MAX_SPEED_MPS)
+    _trail_the_planner_while_filming(limiter)
+
+    for step in range(1, 41):
+        limiter.limit((1.0 + step * STEP_S, 0.0, 0.0), (1.0, 0.0, 0.0), 11.0 + step * STEP_S, False)
+
+    position, _ = limiter.limit((8.0, 0.0, 0.0), (1.0, 0.0, 0.0), 13.05, False)
+
+    assert position == (8.0, 0.0, 0.0)
 
 
 def test_filming_step_never_exceeds_speed_cap_after_a_large_planner_jump():
@@ -357,6 +471,28 @@ def test_approach_cap_lets_the_drone_brake_to_the_filming_cap_by_the_entry():
     lag_distance_m = (speed - MAX_SPEED_MPS) * RESPONSE_LAG_S
     braking_distance_m = (speed**2 - MAX_SPEED_MPS**2) / (2.0 * BRAKING_DECEL_MPS2)
     assert lag_distance_m + braking_distance_m == pytest.approx(distance_m)
+
+
+def test_distance_left_to_the_entry_does_not_grow_back_once_the_drone_has_passed_it():
+    # Living-room run fc29-00 passed the entry 0.27 m before the cue; the growing distance
+    # loosened the approach cap and the drone started filming at 0.73 m/s.
+    entry = (1.0, 0.0, 1.0)
+
+    assert distance_left_to_entry_m((1.8, 0.0, 1.0), entry, closest_so_far_m=0.1) == (
+        pytest.approx(0.1)
+    )
+
+
+def test_distance_left_to_the_entry_shrinks_as_the_drone_closes_in():
+    entry = (1.0, 0.0, 1.0)
+
+    assert distance_left_to_entry_m((0.4, 0.0, 1.0), entry, closest_so_far_m=0.9) == (
+        pytest.approx(0.6)
+    )
+
+
+def test_distance_left_to_a_new_entry_is_the_straight_line_distance():
+    assert distance_left_to_entry_m((0.0, 0.0, 1.0), (3.0, 4.0, 1.0), None) == pytest.approx(5.0)
 
 
 def test_approach_cap_far_from_the_entry_is_above_cruise_speed():

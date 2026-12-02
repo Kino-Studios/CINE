@@ -55,6 +55,14 @@ def test_the_baseline_follows_the_planner_bspline_without_the_cinematic_filter()
     }
 
 
+def test_the_baseline_keeps_the_planner_yaw_in_the_setpoint_adapter():
+    assert method_switches('baseline').adapter_parameters == {'cinematic_yaw': False}
+
+
+def test_cine_leaves_the_setpoint_adapter_on_its_defaults():
+    assert method_switches('cine').adapter_parameters == {}
+
+
 def test_the_baseline_records_its_filming_window_for_the_scorer():
     assert method_switches('baseline').extra_recorded_topics == (BASELINE_FRAMING_TOPIC,)
 
@@ -102,4 +110,5 @@ def test_the_launch_hands_the_method_switches_to_the_generator_and_cinematic_run
     assert {
         'switches.generator_parameters',
         'switches.cinematic_run_arguments',
+        'switches.adapter_parameters',
     } <= _spread_dictionaries()
