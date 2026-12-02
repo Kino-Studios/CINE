@@ -66,6 +66,12 @@ def test_fixed_clock_includes_both_ends():
     assert fixed_clock(0.0, 1.0, 4.0).tolist() == [0.0, 0.25, 0.5, 0.75, 1.0]
 
 
+def test_fixed_clock_never_runs_past_its_end_by_rounding():
+    # Office run 641b-04 ended its estimate at 34.254 s; the 50 Hz clock's last instant
+    # came out 34.254000000000005, outside the stream, and sampled as NaN.
+    assert fixed_clock(1.914, 34.254, 50.0)[-1] <= 34.254
+
+
 def test_smoothed_derivatives_recover_constant_acceleration():
     clock = fixed_clock(0.0, 4.0, 50.0)
     position = (0.5 * 2.0 * clock**2)[:, None]

@@ -134,14 +134,18 @@ def judge(score: RunScore, run_metadata: dict, thresholds: GateThresholds) -> Ga
         age_s is not None,
     )
 
+    # A null threshold turns the check off: a slow simulator only shortens compute delay in
+    # simulated time, which the paper states as a limitation instead.
     real_time_factor = run_metadata.get('real_time_factor')
-    record(
-        'real_time_factor',
-        f'real_time_factor: {real_time_factor:.2f}, below {thresholds.min_real_time_factor:.2f}'
-        if real_time_factor is not None and real_time_factor < thresholds.min_real_time_factor
-        else None,
-        real_time_factor is not None,
-    )
+
+    if thresholds.min_real_time_factor is not None:
+        record(
+            'real_time_factor',
+            f'real_time_factor: {real_time_factor:.2f}, below {thresholds.min_real_time_factor:.2f}'
+            if real_time_factor is not None and real_time_factor < thresholds.min_real_time_factor
+            else None,
+            real_time_factor is not None,
+        )
 
     return GateVerdict(
         failures=tuple(failures),

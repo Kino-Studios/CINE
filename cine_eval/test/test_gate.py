@@ -1,3 +1,5 @@
+import dataclasses
+
 import numpy as np
 import pytest
 from cine_eval.channels.focus import score_focus
@@ -174,17 +176,29 @@ def test_contact_failure_names_every_contacting_class():
     )
 
 
-def test_slow_real_time_factor_is_review():
-    verdict = _judge(_score(), {'real_time_factor': 0.8})
+def test_slow_real_time_factor_is_review_when_the_check_is_on():
+    thresholds = dataclasses.replace(THRESHOLDS, min_real_time_factor=0.9)
+
+    verdict = judge(_score(), {'real_time_factor': 0.8}, thresholds)
 
     assert verdict.failures == ('real_time_factor: 0.80, below 0.90',)
 
 
-def test_missing_real_time_factor_is_unchecked():
-    verdict = _judge(_score(), {})
+def test_missing_real_time_factor_is_unchecked_when_the_check_is_on():
+    thresholds = dataclasses.replace(THRESHOLDS, min_real_time_factor=0.9)
+
+    verdict = judge(_score(), {}, thresholds)
 
     assert 'real_time_factor' in verdict.unchecked
     assert verdict.failures == ()
+
+
+# The simulator's speed only shortens compute delay in simulated time, so it is reported as a
+# limitation in the paper rather than judged.
+def test_committed_gate_never_judges_the_real_time_factor():
+    verdict = _judge(_score(), {'real_time_factor': 0.2})
+
+    assert (verdict.label, 'real_time_factor' in verdict.unchecked) == ('PASS', False)
 
 
 def test_too_close_to_the_subject_fails_min_subject_clearance():

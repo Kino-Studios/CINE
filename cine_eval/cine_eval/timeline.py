@@ -13,7 +13,7 @@ def fixed_clock(start: float, end: float, clock_hz: float) -> np.ndarray:
 
     count = int(np.floor((end - start) * clock_hz + 1e-9)) + 1
 
-    return start + np.arange(count) / clock_hz
+    return np.minimum(start + np.arange(count) / clock_hz, end)
 
 
 @dataclass(frozen=True)

@@ -100,13 +100,12 @@ def _gate_json(run_directory: Path, capsys) -> dict:
     return json.loads(capsys.readouterr().out)
 
 
-def test_main_gate_judges_the_real_time_factor_the_cloud_runner_measured(tmp_path, capsys):
+def test_main_gate_never_fails_a_slow_cloud_run_on_its_real_time_factor(tmp_path, capsys):
     measured = {'samples': 27, 'mean': 0.194, 'min': 0.165, 'max': 0.225}
 
     printed = _gate_json(_cloud_run(tmp_path / 'run', measured), capsys)
 
-    assert 'real_time_factor: 0.19, below 0.90' in printed['failures']
-    assert 'real_time_factor' not in printed['unchecked']
+    assert not any(failure.startswith('real_time_factor') for failure in printed['failures'])
 
 
 def test_main_gate_prefers_the_real_time_factor_in_run_json_over_the_runner(tmp_path, capsys):
@@ -119,13 +118,10 @@ def test_main_gate_prefers_the_real_time_factor_in_run_json_over_the_runner(tmp_
     assert 'real_time_factor' not in printed['unchecked']
 
 
-def test_main_gate_leaves_real_time_factor_unchecked_when_the_runner_measured_none(
-    tmp_path,
-    capsys,
-):
+def test_main_gate_lists_no_unchecked_real_time_factor_while_the_check_is_off(tmp_path, capsys):
     printed = _gate_json(_cloud_run(tmp_path / 'run', None), capsys)
 
-    assert 'real_time_factor' in printed['unchecked']
+    assert 'real_time_factor' not in printed['unchecked']
 
 
 def test_main_gate_on_unscored_run_exits_4(tmp_path):

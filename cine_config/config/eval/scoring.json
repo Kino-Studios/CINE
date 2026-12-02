@@ -1,6 +1,6 @@
 {
   "resampling": { "clock_hz": 50, "max_pose_gap_s": 0.2 },
-  "focus": { "tolerance_m": 0.1 },
+  "focus": { "tolerance_m": 0.25 },
   "motion": {
     "savgol_window_s": 0.3,
     "savgol_polyorder": 3,

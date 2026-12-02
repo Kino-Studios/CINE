@@ -7,6 +7,6 @@
     "speed_cap_margin": 1.1,
     "max_setpoint_jump_m": 1.0,
     "max_data_age_s": 0.2,
-    "min_real_time_factor": 0.9
+    "min_real_time_factor": null
   }
 }

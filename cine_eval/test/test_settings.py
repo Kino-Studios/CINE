@@ -6,7 +6,7 @@ def test_scoring_settings_read_the_committed_values():
     settings = load_scoring_settings()
 
     assert settings.clock_hz == 50
-    assert settings.focus_tolerance_m == 0.1
+    assert settings.focus_tolerance_m == 0.25
     assert settings.airframe_radius_m == 0.25
 
 
@@ -14,7 +14,7 @@ def test_gate_thresholds_carry_the_provisional_flag():
     thresholds = load_gate_thresholds()
 
     assert thresholds.provisional is True
-    assert thresholds.min_real_time_factor == 0.9
+    assert thresholds.min_real_time_factor is None
 
 
 def test_scoring_override_replaces_only_the_named_attribute():

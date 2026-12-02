@@ -45,7 +45,7 @@ class GateThresholds:
     speed_cap_margin: float
     max_setpoint_jump_m: float
     max_data_age_s: float
-    min_real_time_factor: float
+    min_real_time_factor: float | None
 
     def as_dict(self) -> dict:
         return asdict(self)
