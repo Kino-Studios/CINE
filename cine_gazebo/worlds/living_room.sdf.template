@@ -5,8 +5,10 @@
   table, a side table, a desk lamp and two potted plants. The house model is the shell only.
   The flyable room is x -3.18 to 3.59, y -0.86 to 4.83, floor 0 to ceiling 2.12 m.
   The subject, named subject, is a Poly Haven mid-century lounge chair
-  (mid_century_lounge_chair, detector class chair) at (-2.15, 2.75), turned 20 degrees. No
+  (mid_century_lounge_chair, detector class chair) at (-2.15, 2.75), turned -90 degrees. No
   other model in the living room is a chair.
+  Its backrest faces the filming arc to the east: seen side-on, the subject depth (nearest
+  surface in the box) read 0.4 m short of the box centre; the backrest reads about 0.2 m short.
   gazebo_sim.launch.py fills {{wind}} from config/wind_profiles.yaml through
   cine_gazebo.model_rendering; never load this file directly. Physics, systems and location
   come from cine_field.sdf.template. model:// includes resolve to cine_gazebo/models.
@@ -120,6 +122,41 @@
       <cast_shadows>false</cast_shadows>
     </light>
 
+    <!-- The backlight: a bare bulb hung west of the lounge chair, between it and the west wall, behind the subject as the filming arc
+         sees it, so the default shot looks into it. The point light sits inside a white
+         emissive globe that the camera renders saturated; neither casts a shadow, so the
+         globe never hides the light. The globe's static box makes the scorer count it as an
+         obstacle. cine_gazebo.scene_jitter moves both sideways with the run seed. -->
+    <light type="point" name="backlight">
+      <visualize>false</visualize>
+      <pose>-2.700 2.750 1.450 0 0 0</pose>
+      <diffuse>1 0.95 0.85 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <attenuation>
+        <range>15</range>
+        <constant>0.4</constant>
+        <linear>0.1</linear>
+        <quadratic>0.02</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+    <model name="backlight_lamp">
+      <static>true</static>
+      <pose>-2.700 2.750 1.450 0 0 0</pose>
+      <link name="link">
+        <visual name="globe">
+          <cast_shadows>false</cast_shadows>
+          <geometry><sphere><radius>0.10</radius></sphere></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <emissive>1 1 1 1</emissive>
+          </material>
+        </visual>
+        <collision name="collision"><geometry><box><size>0.2 0.2 0.2</size></box></geometry></collision>
+      </link>
+    </model>
+
     <!-- Collision-only floor under the building's own, so nothing falls through a mesh seam. -->
     <model name="floor">
       <static>true</static>
@@ -167,7 +204,7 @@
       <uri>model://mid_century_lounge_chair</uri>
       <name>subject</name>
       <static>true</static>
-      <pose degrees="true">-2.150 2.750 0.000 0 0 20</pose>
+      <pose degrees="true">-2.150 2.750 0.000 0 0 -90</pose>
     </include>
 
     <include>
@@ -1114,7 +1151,7 @@
     <!-- Scorer proxies for the furnished corner; proxy_subject is the lounge chair. -->
     <model name="proxy_subject">
       <static>true</static>
-      <pose>-2.173 2.812 0.585 0 0 0.3491</pose>
+      <pose>-2.084 2.750 0.585 0 0 -1.5708</pose>
       <link name="link"><collision name="collision"><geometry><box><size>1.009 1.190 1.169</size></box></geometry></collision></link>
     </model>
     <model name="proxy_sofa">

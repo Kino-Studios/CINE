@@ -180,7 +180,7 @@ def test_mission_starts_the_cinematic_waypoint_generator_with_unscaled_waypoints
 
     assert node_call is not None
     assert _node_parameters(node_call) == {
-        'waypoints_file': 'str(_mission_waypoints_file(share_directory, scenario))',
+        'waypoints_file': 'str(map_waypoints_file)',
         'odom_topic': 'odometry.odometry_topic',
         'publish_subject_position': 'False',
         'subject_wait_timeout_s': '30.0',
@@ -188,8 +188,8 @@ def test_mission_starts_the_cinematic_waypoint_generator_with_unscaled_waypoints
         'waypoint_xy_scale': '1.0',
         'waypoint_y_extra_scale': '1.0',
         'waypoint_z_scale': '1.0',
-        'world_bounds_min': 'list(scenario.flight_bounds_min)',
-        'world_bounds_max': 'list(scenario.flight_bounds_max)',
+        'world_bounds_min': 'map_frame_bounds(scenario.flight_bounds_min, jitter.takeoff_offset_m)',
+        'world_bounds_max': 'map_frame_bounds(scenario.flight_bounds_max, jitter.takeoff_offset_m)',
         'use_sim_time': 'True',
         'simulate_object': 'False',
         'camera_fx': "float(DETECTION_CAMERA['detection_camera_fx'])",
@@ -223,7 +223,7 @@ def test_mission_sizes_the_planner_map_and_route_from_the_scenario():
             'planner_virtual_ceil_height',
         )
     } == {
-        'waypoints_file': 'str(_mission_waypoints_file(share_directory, scenario))',
+        'waypoints_file': 'str(map_waypoints_file)',
         'map_size_x': 'str(scenario.planner_map.size_x)',
         'map_size_y': 'str(scenario.planner_map.size_y)',
         'map_size_z': 'str(scenario.planner_map.size_z)',

@@ -5,6 +5,8 @@ import json
 import time
 from pathlib import Path
 
+from cine_gazebo.scene_jitter import SceneJitter
+
 RUN_FILE_NAME = 'run.json'
 GIT_COMMIT_VARIABLE = 'CINE_GIT_COMMIT'
 GIT_DIRTY_VARIABLE = 'CINE_GIT_DIRTY'
@@ -26,9 +28,17 @@ def build_run_metadata(
     config_sha1: str,
     perception_source: str | None = None,
     image_id: str | None = None,
+    jitter: SceneJitter | None = None,
+    light_position_m=None,
+    model_poses: dict | None = None,
 ) -> dict:
     """`perception_source` and `image_id` are left out of the file when not known, so the
-    standings read them as unknown instead of as a null label."""
+    standings read them as unknown instead of as a null label.
+
+    `jitter` is what the seed moved (cine_gazebo.scene_jitter). `model_poses` are the moved
+    poses of the scorer's boxes, which the template named by `world_file` holds unmoved."""
+
+    takeoff_offset = jitter.takeoff_offset_m if jitter is not None else (0.0, 0.0)
 
     metadata = {
         'scenario': scenario,
@@ -38,8 +48,18 @@ def build_run_metadata(
         # Gazebo reports true poses in a frame named after the world; the waypoints are metres
         # in it, the drone spawning at its origin (config/mission_waypoints.yaml).
         'waypoints_frame': world,
-        # MAVROS's 'map' starts at the drone spawn, the world origin; measured to agree within 3 cm.
-        'frame_transforms': {f'map->{world}': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+        # MAVROS's 'map' starts at the spawn (origin plus takeoff offset); unshifted, agreed to 3 cm.
+        'frame_transforms': {
+            f'map->{world}': [
+                float(takeoff_offset[0]),
+                float(takeoff_offset[1]),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ],
+        },
         'waypoints_sha1': waypoints_sha1,
         'wind': wind,
         'seed': seed,
@@ -55,6 +75,17 @@ def build_run_metadata(
 
     if image_id is not None:
         metadata['image_id'] = image_id
+
+    if jitter is not None:
+        metadata['jitter'] = jitter.as_metadata()
+
+    if light_position_m is not None:
+        metadata['light_position_m'] = [float(coordinate) for coordinate in light_position_m]
+
+    if model_poses is not None:
+        metadata['model_poses'] = {
+            name: [float(value) for value in pose] for name, pose in model_poses.items()
+        }
 
     return metadata
 

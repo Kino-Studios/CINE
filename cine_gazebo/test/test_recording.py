@@ -73,6 +73,12 @@ def test_recording_includes_the_topics_cine_eval_scores_focus_and_motion_from():
     assert {'/cinematography/framing_active', '/cinematography/subject_position'} <= set(topics)
 
 
+def test_recording_includes_the_glare_measurement_and_the_light_vector():
+    topics = recorded_topics(0)
+
+    assert {'/cine/eval/saturated_fraction', '/cinematography/light_vector'} <= set(topics)
+
+
 def test_recording_includes_the_relayed_odometry_and_the_vins_imu_rate_odometry():
     topics = recorded_topics(0)
 

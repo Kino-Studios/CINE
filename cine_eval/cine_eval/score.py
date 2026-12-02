@@ -67,7 +67,7 @@ def score_run(run_directory: Path, settings: ScoringSettings | None = None) -> R
         if world_path.is_relative_to(root)
         else str(world_path)
     )
-    world = load_world(world_path)
+    world = load_world(world_path, record.metadata.get('run', {}).get('model_poses'))
     channels = {
         'focus': score_focus(record, settings),
         'motion': score_motion(record, settings),

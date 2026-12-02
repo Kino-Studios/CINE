@@ -185,3 +185,13 @@ def test_pose_with_fewer_than_six_values_raises_world_error_naming_the_model(tmp
 
     with pytest.raises(WorldError, match='crate'):
         load_world(world)
+
+
+def test_a_run_supplied_pose_replaces_the_template_pose_of_that_model(tmp_path):
+    world = load_world(
+        _write_world(tmp_path, 'true'),
+        model_poses={'crate': [2, 3, 0.5, 0, 0, 0.4]},
+    )
+
+    crate = world.obstacles[0]
+    assert (crate.centre.tolist(), crate.yaw) == ([2.0, 3.0, 0.5], pytest.approx(0.4))

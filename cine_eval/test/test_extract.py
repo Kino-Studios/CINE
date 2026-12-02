@@ -287,3 +287,42 @@ def test_anchor_focus_distance_becomes_the_field_the_focus_channel_reads():
     fields = extract_module.CONVERTERS['std_msgs/msg/Float32'](Float32(data=3.0))
 
     assert fields[ANCHOR_DISTANCE_FIELD] == pytest.approx(3.0)
+
+
+def _bag_with_two_glare_measurements(bag: Path) -> Path:
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id='mcap'),
+        rosbag2_py.ConverterOptions('cdr', 'cdr'),
+    )
+    writer.create_topic(
+        rosbag2_py.TopicMetadata(
+            id=0,
+            name='/cine/eval/saturated_fraction',
+            type='std_msgs/msg/Float32',
+            serialization_format='cdr',
+        ),
+    )
+    writer.write(
+        '/cine/eval/saturated_fraction',
+        serialize_message(Float32(data=0.0)),
+        2_000_000_000,
+    )
+    writer.write(
+        '/cine/eval/saturated_fraction',
+        serialize_message(Float32(data=0.25)),
+        3_000_000_000,
+    )
+    del writer
+
+    return bag
+
+
+def test_glare_measurement_becomes_the_saturated_fraction_the_claims_read(tmp_path):
+    record = extract(_bag_with_two_glare_measurements(tmp_path / 'glare'))
+
+    glare = record.streams[extract_module.GLARE]
+    assert (glare.time.tolist(), glare.fields['saturated_fraction'].tolist()) == (
+        pytest.approx([2.0, 3.0]),
+        pytest.approx([0.0, 0.25]),
+    )

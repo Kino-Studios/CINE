@@ -58,10 +58,12 @@ class WorldError(ValueError):
     """The world file is missing or cannot be read as a Gazebo world."""
 
 
-def load_world(world_path: Path) -> World:
+def load_world(world_path: Path, model_poses: dict | None = None) -> World:
     """Static collision shapes, the models left out, and the frame the poses are in.
 
     Gazebo names the world frame after the world, so ``<world name>`` is that frame.
+    ``model_poses`` maps a model name to the [x, y, z, roll, pitch, yaw] (radians) the run
+    placed it at, replacing the template's pose: the run seed moves some models.
     """
 
     world_path = Path(world_path)
@@ -77,7 +79,7 @@ def load_world(world_path: Path) -> World:
     if world is None:
         raise WorldError(f'world file {world_path} has no <world> element')
 
-    obstacles, skipped = _read_world(world, world_path)
+    obstacles, skipped = _read_world(world, world_path, model_poses or {})
 
     return World(obstacles=obstacles, skipped=skipped, frame=world.get('name', ''))
 
@@ -97,6 +99,7 @@ def skipped_models(world_path: Path) -> list[str]:
 def _read_world(
     world: ElementTree.Element,
     world_path: Path,
+    model_poses: dict,
 ) -> tuple[list[Box | Cylinder], list[str]]:
     obstacles: list[Box | Cylinder] = []
     skipped: list[str] = []
@@ -123,7 +126,13 @@ def _read_world(
             geometry = collision.find('geometry')
 
             try:
-                obstacle = _obstacle(name, _read_pose(model.find('pose')), geometry)
+                moved_pose = model_poses.get(model.get('name'))
+                pose = (
+                    _read_pose(model.find('pose'))
+                    if moved_pose is None
+                    else (np.array(moved_pose[:3], dtype=float), float(moved_pose[5]))
+                )
+                obstacle = _obstacle(name, pose, geometry)
             except (AttributeError, IndexError, TypeError, ValueError) as exception:
                 raise WorldError(
                     f'world file {world_path}: model {name} cannot be read: {exception}',

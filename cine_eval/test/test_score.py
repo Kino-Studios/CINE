@@ -165,3 +165,17 @@ def test_an_unknown_scenario_is_scored_with_the_default_subject_and_a_warning(
 
     assert score.settings['subject_radius_m'] == 0.28
     assert "scenario 'garage' is not in" in caplog.text
+
+
+def test_clearance_is_scored_against_the_moved_poses_run_json_records(tmp_path):
+    template_pose = score_run(_fixture_with_scenario(tmp_path / 'template', 'office'))
+    moved_directory = _fixture_with_scenario(tmp_path / 'moved', 'office')
+    record = json.loads((moved_directory / 'record.json').read_text())
+    record['metadata']['run']['model_poses'] = {'far_post': [600.0, 600.0, 1.0, 0.0, 0.0, 0.0]}
+    (moved_directory / 'record.json').write_text(json.dumps(record))
+
+    moved_pose = score_run(moved_directory)
+
+    template_clearance = template_pose.channels['clearance'].summary['min_static_clearance_m']
+    moved_clearance = moved_pose.channels['clearance'].summary['min_static_clearance_m']
+    assert moved_clearance > template_clearance + 100.0

@@ -59,8 +59,8 @@ def test_the_publisher_reports_the_chair_centre_in_the_world_frame(living_room_w
 
     assert (message.header.frame_id, message.pose.position.x, message.pose.position.y) == (
         'living_room',
-        pytest.approx(-2.173),
-        pytest.approx(2.812),
+        pytest.approx(-2.084),
+        pytest.approx(2.750),
     )
 
 

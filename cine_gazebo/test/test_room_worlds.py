@@ -458,3 +458,116 @@ def test_the_whole_subject_box_starts_inside_the_camera_view_after_takeoff(room)
     ]
 
     assert [_in_camera_view_after_takeoff(room, corner) for corner in corners] == [True] * 8
+
+
+# The backlight: a point light inside a glowing globe, behind the subject as the filming arc
+# sees it, so the default shot faces it. The seed moves both up to LIGHT_JITTER_M sideways.
+LIGHT_JITTER_M = 0.3
+LIGHT_JITTER_CORNERS = [
+    (east, north)
+    for east in (-LIGHT_JITTER_M, LIGHT_JITTER_M)
+    for north in (-LIGHT_JITTER_M, LIGHT_JITTER_M)
+]
+
+
+def _backlight(room):
+    return _world(room).find("light[@name='backlight']")
+
+
+def _lamp_box(room, offset=(0.0, 0.0)):
+    name, centre, half_size, yaw = next(
+        box for box in _collision_boxes(_world(room)) if box[0] == 'backlight_lamp'
+    )
+
+    return name, [centre[0] + offset[0], centre[1] + offset[1], centre[2]], half_size, yaw
+
+
+def _vertical_half_fov():
+    camera = _launch_constant('DETECTION_CAMERA')
+
+    return math.atan2(
+        float(camera['detection_image_height']) / 2,
+        float(camera['detection_camera_fy']),
+    )
+
+
+@pytest.mark.parametrize('room', ROOMS)
+def test_a_room_lights_the_scene_with_a_point_backlight_that_casts_no_shadow(room):
+    light = _backlight(room)
+
+    assert (light.get('type'), light.findtext('cast_shadows').strip()) == ('point', 'false')
+
+
+@pytest.mark.parametrize('room', ROOMS)
+def test_the_backlight_sits_inside_its_lamp_globe(room):
+    light_centre = [float(value) for value in _backlight(room).findtext('pose').split()[:3]]
+    _, lamp_centre, _, _ = _lamp_box(room)
+
+    assert light_centre == pytest.approx(lamp_centre)
+
+
+@pytest.mark.parametrize('room', ROOMS)
+def test_the_lamp_globe_glows_white_so_the_camera_saturates_on_it(room):
+    lamp = _world(room).find("model[@name='backlight_lamp']")
+    emissive = [float(value) for value in lamp.findtext('link/visual/material/emissive').split()]
+
+    assert (lamp.find('link/visual/geometry/sphere') is not None, emissive[:3]) == (
+        True,
+        [1.0, 1.0, 1.0],
+    )
+
+
+@pytest.mark.parametrize('room', ROOMS)
+def test_the_backlight_stands_behind_the_subject_inside_the_view_from_the_filming_arc(room):
+    arc = _arc(room)
+    camera = arc[len(arc) // 2]
+    subject = subject_pose(_world_text(room)).position
+    _, lamp, _, _ = _lamp_box(room)
+    to_subject = [subject[axis] - camera[axis] for axis in range(3)]
+    to_lamp = [lamp[axis] - camera[axis] for axis in range(3)]
+    cosine = sum(a * b for a, b in zip(to_subject, to_lamp)) / (
+        math.hypot(*to_subject) * math.hypot(*to_lamp)
+    )
+
+    assert (
+        math.hypot(*to_lamp) > math.hypot(*to_subject),
+        math.acos(cosine) < _vertical_half_fov(),
+    ) == (
+        True,
+        True,
+    )
+
+
+@pytest.mark.parametrize('room', ROOMS)
+@pytest.mark.parametrize('offset', LIGHT_JITTER_CORNERS)
+def test_the_lamp_hangs_above_the_subject_wherever_the_seed_moves_it(room, offset):
+    _, lamp_centre, lamp_half_size, _ = _lamp_box(room, offset)
+    _, subject_centre, subject_half_size, _ = _subject_box(room)
+
+    assert lamp_centre[2] - lamp_half_size[2] > subject_centre[2] + subject_half_size[2]
+
+
+@pytest.mark.parametrize('room', ROOMS)
+@pytest.mark.parametrize('offset', LIGHT_JITTER_CORNERS)
+def test_the_lamp_stays_inside_the_room_wherever_the_seed_moves_it(room, offset):
+    room_bounds = _scenario(room).room
+    _, centre, half_size, _ = _lamp_box(room, offset)
+
+    assert all(
+        room_bounds.minimum[axis] < centre[axis] - half_size[axis]
+        and centre[axis] + half_size[axis] < room_bounds.maximum[axis]
+        for axis in range(3)
+    )
+
+
+@pytest.mark.parametrize('room', ROOMS)
+@pytest.mark.parametrize('offset', LIGHT_JITTER_CORNERS)
+def test_the_route_and_filming_arc_keep_clear_of_the_lamp_wherever_the_seed_moves_it(room, offset):
+    lamp = _lamp_box(room, offset)
+    too_close = [
+        point
+        for point in [*_route_samples(room), *_arc(room)]
+        if _distance_to_box(point, lamp) < ROUTE_CLEARANCE_M
+    ]
+
+    assert too_close == []

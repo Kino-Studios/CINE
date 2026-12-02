@@ -40,6 +40,8 @@ def recorded_topics(drone_id: int) -> list[str]:
         # Which spline the clearance guard let through, and the clearance it certified.
         '/cinematography/clearance_status',
         '/cinematography/subject_position',
+        '/cine/eval/saturated_fraction',
+        '/cinematography/light_vector',
         '/mavros/imu/data_raw',
         '/imu_bridge/data_raw',
     ]

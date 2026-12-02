@@ -38,6 +38,8 @@ EXTRACTOR_VERSION = '2'
 BAG_METADATA_FILE = 'metadata.yaml'
 RUN_FILE = 'run.json'
 MIXED_STAMP_SOURCE = 'mixed'
+GLARE = 'glare'
+GLARE_TOPIC = '/cine/eval/saturated_fraction'
 
 TOPIC_STREAMS: dict[str, str] = {
     '/gazebo/drone_pose': DRONE_TRUE,
@@ -48,6 +50,7 @@ TOPIC_STREAMS: dict[str, str] = {
     '/mavros/setpoint_position/local': SETPOINTS,
     '/cinematography/framing_active': FRAMING_ACTIVE,
     '/cinematography/focus_target_distance': FOCUS_TARGET,
+    GLARE_TOPIC: GLARE,
 }
 # Used only when the stream's primary topic above yields no samples.
 FALLBACK_TOPIC_STREAMS: dict[str, str] = {
@@ -129,6 +132,9 @@ CONVERTERS: dict[str, Callable[[object], dict]] = {
     'geometry_msgs/msg/PolygonStamped': _polygon_first_point,
     'std_msgs/msg/Bool': _bool,
     'std_msgs/msg/Float32': _float32,
+}
+TOPIC_CONVERTERS: dict[str, Callable[[object], dict]] = {
+    GLARE_TOPIC: lambda message: {'saturated_fraction': float(message.data)},
 }
 
 
@@ -269,7 +275,8 @@ def _read_topics(
         samples.receive_time.append(receive_ns / 1e9)
         samples.stamp_sources.add(stamp_source)
 
-        for field_name, value in CONVERTERS[converted_types[topic]](message).items():
+        converter = TOPIC_CONVERTERS.get(topic, CONVERTERS[converted_types[topic]])
+        for field_name, value in converter(message).items():
             samples.fields.setdefault(field_name, []).append(value)
 
     if message_count == 0:

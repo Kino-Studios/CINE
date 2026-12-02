@@ -57,6 +57,14 @@ from cine_gazebo.scenario_catalog import (
     resolve_world,
     subject_size_parameters,
 )
+from cine_gazebo.scene_jitter import (
+    apply_jitter,
+    light_position,
+    map_frame_bounds,
+    map_frame_waypoints,
+    scene_jitter,
+    scorer_model_poses,
+)
 from launch import LaunchDescription
 from launch.actions import (
     AppendEnvironmentVariable,
@@ -111,6 +119,7 @@ RECORDED_LAUNCH_ARGUMENTS = (
     'scenario',
     'seed',
     'method',
+    'default_max_vel',
 )
 PLANNER_DRONE_ID = 0
 DEPTH_MODEL_DIRECTORY = WEIGHTS_DIRECTORY / 'depth-anything' / 'DA3METRIC-LARGE'
@@ -192,7 +201,15 @@ def _render_model(share_directory, airframe, depth_camera, nav_source):
         shutil.copytree(template_directory / 'meshes', model_directory / 'meshes')
 
 
-def _render_world(share_directory, world_name, wind_name):
+def _scene_jitter(context):
+    return scene_jitter(parse_seed(LaunchConfiguration('seed').perform(context)))
+
+
+def _rendered_world_path(world_name):
+    return RENDER_DIRECTORY / f'{world_name}.sdf'
+
+
+def _render_world(share_directory, world_name, wind_name, jitter):
     wind_profiles = load_wind_profiles(share_directory / 'config' / 'wind_profiles.yaml')
     if wind_name not in wind_profiles:
         raise ValueError(f"Unknown wind '{wind_name}'; choose one of {sorted(wind_profiles)}")
@@ -201,8 +218,10 @@ def _render_world(share_directory, world_name, wind_name):
     if not template_path.is_file():
         raise FileNotFoundError(f"No world '{world_name}': {template_path} does not exist")
 
-    world_path = RENDER_DIRECTORY / f'{world_name}.sdf'
-    world_path.write_text(render_world(template_path.read_text(), wind_profiles[wind_name]))
+    world_path = _rendered_world_path(world_name)
+    world_path.write_text(
+        apply_jitter(render_world(template_path.read_text(), wind_profiles[wind_name]), jitter),
+    )
 
     return world_path
 
@@ -220,7 +239,8 @@ def _start_gazebo(context):
         SIMULATED_DEPTH_CAMERA if depth.renders_simulator_depth else None,
         LaunchConfiguration('nav_source').perform(context),
     )
-    world_path = _render_world(share_directory, world_name, wind_name)
+    world_path = _render_world(share_directory, world_name, wind_name, _scene_jitter(context))
+    light = light_position(world_path.read_text())
 
     server_flags = '-s -r' if headless else '-r'
     gz_sim_launch = Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py'
@@ -244,6 +264,23 @@ def _start_gazebo(context):
                     'use_sim_time': True,
                 },
             ],
+            output='screen',
+        ),
+        # Both run for every method, so cine and baseline flights are measured alike.
+        Node(
+            package='cine_gazebo',
+            executable='light_vector_publisher',
+            name='light_vector_publisher',
+            parameters=[
+                {'light_position': [float(value) for value in light], 'use_sim_time': True},
+            ],
+            output='screen',
+        ),
+        Node(
+            package='cine_gazebo',
+            executable='glare_meter',
+            name='glare_meter',
+            parameters=[{'image_topic': f'/{CAMERA_TOPIC}', 'use_sim_time': True}],
             output='screen',
         ),
     ]
@@ -385,6 +422,23 @@ def _mission_waypoints_file(share_directory, scenario):
     return share_directory / 'config' / scenario.waypoints
 
 
+def _map_frame_waypoints_file(share_directory, scenario, jitter):
+    """The mission waypoints moved into MAVROS's map frame, which starts at the jittered spawn."""
+
+    waypoints = load_mission_waypoints(
+        str(_mission_waypoints_file(share_directory, scenario)),
+        max_waypoints=None,
+    )
+    shifted = map_frame_waypoints(waypoints, jitter.takeoff_offset_m)
+    waypoints_file = RENDER_DIRECTORY / f'{scenario.name}_map_waypoints.yaml'
+    waypoints_file.write_text(
+        ''.join(f'- [{x:.6f}, {y:.6f}, {z:.6f}]\n' for x, y, z in shifted),
+        encoding='utf-8',
+    )
+
+    return waypoints_file
+
+
 def _run_metadata(context):
     # Imported here because cine_config.constants reads the JSON config tree when imported,
     # which would break loading this launch file wherever that tree is missing.
@@ -396,6 +450,8 @@ def _run_metadata(context):
     scenario = _scenario(context)
     waypoints_file = _mission_waypoints_file(share_directory, scenario)
     waypoints = load_mission_waypoints(str(waypoints_file), max_waypoints=None)
+    # Rendered by _start_gazebo, which the launch runs first.
+    rendered_world = _rendered_world_path(_world_name(context)).read_text()
 
     return build_run_metadata(
         scenario=scenario.name,
@@ -411,6 +467,9 @@ def _run_metadata(context):
             name: LaunchConfiguration(name).perform(context) for name in RECORDED_LAUNCH_ARGUMENTS
         },
         config_sha1=directory_sha1(config_root()),
+        jitter=_scene_jitter(context),
+        light_position_m=light_position(rendered_world),
+        model_poses=scorer_model_poses(rendered_world),
     )
 
 
@@ -539,9 +598,13 @@ def _start_mission(context):
     scenario = _scenario(context)
     odometry = mission_odometry(LaunchConfiguration('nav_source').perform(context))
     switches = method_switches(LaunchConfiguration('method').perform(context))
+    cruise_speed = LaunchConfiguration('default_max_vel').perform(context)
+    cruise_speed_arguments = {'default_max_vel': cruise_speed} if cruise_speed else {}
     cinematic_run_launch = (
         Path(get_package_share_directory('cine_bringup')) / 'launch' / 'cinematic_run.launch.py'
     )
+    jitter = _scene_jitter(context)
+    map_waypoints_file = _map_frame_waypoints_file(share_directory, scenario, jitter)
 
     relay_nodes = (
         [
@@ -600,7 +663,7 @@ def _start_mission(context):
             name='cinematic_waypoint_generator',
             parameters=[
                 {
-                    'waypoints_file': str(_mission_waypoints_file(share_directory, scenario)),
+                    'waypoints_file': str(map_waypoints_file),
                     'odom_topic': odometry.odometry_topic,
                     'publish_subject_position': False,
                     'subject_wait_timeout_s': 30.0,
@@ -608,8 +671,14 @@ def _start_mission(context):
                     'waypoint_xy_scale': 1.0,
                     'waypoint_y_extra_scale': 1.0,
                     'waypoint_z_scale': 1.0,
-                    'world_bounds_min': list(scenario.flight_bounds_min),
-                    'world_bounds_max': list(scenario.flight_bounds_max),
+                    'world_bounds_min': map_frame_bounds(
+                        scenario.flight_bounds_min,
+                        jitter.takeoff_offset_m,
+                    ),
+                    'world_bounds_max': map_frame_bounds(
+                        scenario.flight_bounds_max,
+                        jitter.takeoff_offset_m,
+                    ),
                     **subject_size_parameters(scenario),
                     'use_sim_time': True,
                     'simulate_object': False,
@@ -644,7 +713,13 @@ def _start_mission(context):
             package='cine_agent',
             executable='planner_setpoint_adapter',
             name='planner_setpoint_adapter',
-            parameters=[{'drone_id': PLANNER_DRONE_ID, 'use_sim_time': True}],
+            parameters=[
+                {
+                    'drone_id': PLANNER_DRONE_ID,
+                    'use_sim_time': True,
+                    **switches.adapter_parameters,
+                },
+            ],
             output='screen',
         ),
         GroupAction(
@@ -659,7 +734,7 @@ def _start_mission(context):
                         'use_mlp_correction': 'false',
                         'odometry_topic': odometry.odometry_topic,
                         'cost_calculator_odometry_topic': odometry.cost_calculator_odometry_topic,
-                        'waypoints_file': str(_mission_waypoints_file(share_directory, scenario)),
+                        'waypoints_file': str(map_waypoints_file),
                         'drone_id': str(PLANNER_DRONE_ID),
                         'depth_topic': '/depth/image_raw',
                         # Centred on the spawn in x and y, from the floor up; the scenario
@@ -677,6 +752,7 @@ def _start_mission(context):
                         # planner only in manual-target mode.
                         'flight_type': '1',
                         **switches.cinematic_run_arguments,
+                        **cruise_speed_arguments,
                     }.items(),
                 ),
             ],
@@ -825,8 +901,10 @@ def generate_launch_description():
                 'seed',
                 default_value=EnvironmentVariable('CINE_SEED', default_value=''),
                 description=(
-                    'Integer written to run.json as the seed; empty writes null. Nothing in '
-                    'the simulator consumes it yet: it labels the run for pairing.'
+                    'Integer written to run.json as the seed; empty writes null and moves '
+                    'nothing. A seed jitters the takeoff spot and heading, the subject heading '
+                    'and the backlight (cine_gazebo.scene_jitter), the same way for both '
+                    'methods, and run.json records what it moved.'
                 ),
             ),
             DeclareLaunchArgument(
@@ -836,6 +914,15 @@ def generate_launch_description():
                     'cine flies the full stack; baseline flies plain ego-planner on the static '
                     "route, with the generator's baseline_mode and the planner's own B-spline. "
                     'Read only when mission is true.'
+                ),
+            ),
+            DeclareLaunchArgument(
+                'default_max_vel',
+                default_value=EnvironmentVariable('CINE_DEFAULT_MAX_VEL', default_value=''),
+                description=(
+                    'Cruise speed cap in m/s outside filming, for EGO-Planner, the trajectory '
+                    'server and the B-spline filter; empty keeps the config value. The filming '
+                    'cap is unchanged. Read only when mission is true.'
                 ),
             ),
             # Every node started after this, including those in included launch files,

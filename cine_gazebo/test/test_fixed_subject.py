@@ -136,7 +136,7 @@ def test_the_living_room_publishes_the_centre_of_the_lounge_chair_box():
 
     assert (pose.world_name, pose.position) == (
         'living_room',
-        pytest.approx((-2.173, 2.812, 0.585)),
+        pytest.approx((-2.084, 2.750, 0.585)),
     )
 
 

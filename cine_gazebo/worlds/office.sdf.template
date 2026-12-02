@@ -135,6 +135,41 @@
       <cast_shadows>false</cast_shadows>
     </light>
 
+    <!-- The backlight: a bare bulb hung east of the potted plant, behind the subject as the filming arc
+         sees it, so the default shot looks into it. The point light sits inside a white
+         emissive globe that the camera renders saturated; neither casts a shadow, so the
+         globe never hides the light. The globe's static box makes the scorer count it as an
+         obstacle. cine_gazebo.scene_jitter moves both sideways with the run seed. -->
+    <light type="point" name="backlight">
+      <visualize>false</visualize>
+      <pose>2.750 2.000 1.750 0 0 0</pose>
+      <diffuse>1 0.95 0.85 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <attenuation>
+        <range>15</range>
+        <constant>0.4</constant>
+        <linear>0.1</linear>
+        <quadratic>0.02</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+    <model name="backlight_lamp">
+      <static>true</static>
+      <pose>2.750 2.000 1.750 0 0 0</pose>
+      <link name="link">
+        <visual name="globe">
+          <cast_shadows>false</cast_shadows>
+          <geometry><sphere><radius>0.10</radius></sphere></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <emissive>1 1 1 1</emissive>
+          </material>
+        </visual>
+        <collision name="collision"><geometry><box><size>0.2 0.2 0.2</size></box></geometry></collision>
+      </link>
+    </model>
+
     <!-- Collision-only floor under the building's own, so nothing falls through a mesh seam. -->
     <model name="floor">
       <static>true</static>

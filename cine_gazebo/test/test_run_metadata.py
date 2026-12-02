@@ -16,6 +16,7 @@ from cine_gazebo.run_metadata import (
     parse_seed,
     write_run_metadata_when_directory_exists,
 )
+from cine_gazebo.scene_jitter import SceneJitter
 
 WAYPOINTS = [(0.0, 3.0, 2.5), (-5.1, 6.0, 3.0)]
 GIT = {'CINE': {'commit': 'abc123', 'dirty': False}}
@@ -84,6 +85,45 @@ def test_run_metadata_records_the_flight_controller_map_as_the_world_frame():
     assert _metadata(world='cine_field')['frame_transforms'] == {
         'map->cine_field': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
     }
+
+
+def test_run_metadata_shifts_the_map_frame_by_the_jittered_takeoff():
+    jitter = SceneJitter(takeoff_offset_m=(0.12, -0.08), takeoff_yaw_deg=-7.0)
+
+    assert _metadata(world='cine_field', jitter=jitter)['frame_transforms'] == {
+        'map->cine_field': [0.12, -0.08, 0.0, 0.0, 0.0, 0.0, 1.0],
+    }
+
+
+def test_run_metadata_records_the_jitter_the_seed_applied():
+    jitter = SceneJitter(
+        takeoff_offset_m=(0.12, -0.08),
+        takeoff_yaw_deg=-7.0,
+        subject_yaw_deg=9.0,
+        light_offset_m=(-0.25, 0.2),
+    )
+
+    assert _metadata(jitter=jitter)['jitter'] == jitter.as_metadata()
+
+
+def test_run_metadata_records_the_light_position_beside_the_focus_target():
+    assert _metadata(light_position_m=(-2.95, 2.95, 1.45))['light_position_m'] == [
+        -2.95,
+        2.95,
+        1.45,
+    ]
+
+
+def test_run_metadata_records_the_jittered_poses_of_the_scorer_boxes():
+    poses = {'proxy_subject': [-2.08, 2.76, 0.585, 0.0, 0.0, -1.41]}
+
+    assert _metadata(model_poses=poses)['model_poses'] == poses
+
+
+def test_run_metadata_without_a_scene_records_no_light_and_no_jitter():
+    metadata = _metadata()
+
+    assert [key for key in ('light_position_m', 'jitter', 'model_poses') if key in metadata] == []
 
 
 def test_run_metadata_points_the_world_file_at_the_committed_template():
